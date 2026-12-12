@@ -5,9 +5,9 @@ Living checklist. Updated at the end of every work session (see
 
 Legend: `[x]` done · `[~]` in progress · `[ ]` not started
 
-**Current totals:** 160 app tests (20 Postgres ones skip) · 34 SDK tests · 31
-policy tests · 10 required CI checks · PRs #1–#73. Phases 1–3 complete; every
-threat in the threat model addressed. The repo is public.
+**Current totals:** 283 app tests (23 Postgres ones skip) · 34 SDK tests · 45
+policy tests · 10 required CI checks. Phases 1–3 complete, apart from HA (below);
+every threat in the threat model addressed. The repo is public.
 
 ---
 
