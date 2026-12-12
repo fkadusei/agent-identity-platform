@@ -84,8 +84,8 @@ or rebuilds an image:
 ```bash
 ./scripts/use-model.sh                      # interactive: local / hosted / none
 ./scripts/use-model.sh --list               # the local Ollama models
-./scripts/use-model.sh --local llama3.2:3b  # local (the default; stays on this machine)
-./scripts/use-model.sh --hosted https://api.openai.com/v1 gpt-4o-mini
+./scripts/use-model.sh --local <model>      # local (the default; stays on this machine)
+./scripts/use-model.sh --hosted <base-url> <model>  # any OpenAI-compatible endpoint
 ./scripts/use-model.sh --stub               # the in-cluster test double (no key)
 ```
 
