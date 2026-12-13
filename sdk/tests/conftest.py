@@ -17,6 +17,8 @@ from tests.constants import AGENT, AUDIENCE, ISSUER
 
 @pytest.fixture(scope="session")
 def keypair():
+    # test-only key; signs RS256 test tokens, never protects anything
+    # nosemgrep: python.cryptography.security.insufficient-rsa-key-size.insufficient-rsa-key-size
     key = rsa.generate_private_key(public_exponent=65537, key_size=2048)
     private_pem = key.private_bytes(
         encoding=serialization.Encoding.PEM,

@@ -45,6 +45,8 @@ def _write(path: Path, certificate: x509.Certificate, key: ec.EllipticCurvePriva
 
 
 def _ca(name: str = "test-ca") -> tuple[ec.EllipticCurvePrivateKey, x509.Certificate]:
+    # test-only key; P-256 is what SPIRE uses for SVIDs
+    # nosemgrep: python.cryptography.security.insufficient-ec-key-size.insufficient-ec-key-size
     key = ec.generate_private_key(ec.SECP256R1())
     subject = x509.Name([x509.NameAttribute(NameOID.COMMON_NAME, name)])
     certificate = (
@@ -80,6 +82,8 @@ def _leaf(
     spiffe_id: str,
     expires_in: datetime.timedelta = datetime.timedelta(hours=1),
 ) -> tuple[ec.EllipticCurvePrivateKey, x509.Certificate]:
+    # test-only key; P-256 is what SPIRE uses for SVIDs
+    # nosemgrep: python.cryptography.security.insufficient-ec-key-size.insufficient-ec-key-size
     key = ec.generate_private_key(ec.SECP256R1())
     certificate = (
         x509.CertificateBuilder()

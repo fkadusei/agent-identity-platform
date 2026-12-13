@@ -80,6 +80,8 @@ def test_bad_signature_is_rejected(make_token):
     token = make_token()
     from cryptography.hazmat.primitives.asymmetric import rsa
 
+    # test-only key; signs RS256 test tokens, never protects anything
+    # nosemgrep: python.cryptography.security.insufficient-rsa-key-size.insufficient-rsa-key-size
     other = rsa.generate_private_key(public_exponent=65537, key_size=2048).public_key()
     with pytest.raises(TokenRejected, match="invalid token"):
         TokenVerifier(
