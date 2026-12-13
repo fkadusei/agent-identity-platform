@@ -6,13 +6,17 @@ act for a specific person through OAuth 2.0 token exchange, and every action is
 checked by policy (OPA) — with human approval for high-risk ones and an audit
 trail keyed to the identity, not the model.
 
-It is a runnable, production-shaped reference, not a slide deck: a
+It is a runnable reference implementation, not a slide deck: a
 **customer-support & refunds copilot** on a 3-node Kubernetes cluster (kind),
-with a real UI, durable state, mTLS, HA, autoscaling and per-tenant policy.
+with a real UI, durable state, mTLS, autoscaling and per-tenant policy. It shows
+the patterns end to end; it is not a hardened product to deploy as is.
 
-> **Status:** complete and runnable. Every threat in the
-> [threat model](docs/threat-model.md) is addressed and each has a test that
-> proves it. See [`HANDOFF.md`](HANDOFF.md) and [`docs/roadmap.md`](docs/roadmap.md).
+> **Status:** runnable end to end. Every threat in the
+> [threat model](docs/threat-model.md) has a mitigation and a test for it.
+> High availability is partial: the app tier and Keycloak run replicated, while
+> SPIRE, Postgres and the sandbox still run one replica each (see
+> [`docs/ha.md`](docs/ha.md)). See [`HANDOFF.md`](HANDOFF.md) and
+> [`docs/roadmap.md`](docs/roadmap.md).
 
 ## What you get
 
@@ -85,8 +89,8 @@ works. Change the choice at any time — no rebuild:
 ```sh
 ./scripts/use-model.sh                      # interactive: local / hosted / none
 ./scripts/use-model.sh --list               # the models your Ollama has
-./scripts/use-model.sh --local llama3.2:3b  # a local model (stays on the machine)
-./scripts/use-model.sh --hosted https://api.openai.com/v1 gpt-4o-mini
+./scripts/use-model.sh --local <model>      # a local model (stays on the machine)
+./scripts/use-model.sh --hosted <base-url> <model>  # any OpenAI-compatible endpoint
 ./scripts/use-model.sh --stub               # the test double, no model, no key
 ```
 
