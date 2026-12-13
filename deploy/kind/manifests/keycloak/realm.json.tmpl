@@ -4,6 +4,7 @@
   "accessTokenLifespan": 300,
   "registrationAllowed": false,
   "passwordPolicy": "length(8)",
+  "defaultSignatureAlgorithm": "ES384",
   "roles": {
     "realm": [
       { "name": "support_rep" },
@@ -124,6 +125,18 @@
   ],
 
     "components": {
+      "org.keycloak.keys.KeyProvider": [
+        {
+          "providerId": "ec-generated",
+          "config": {
+            "priority": ["100"],
+            "enabled": ["true"],
+            "active": ["true"],
+            "algorithm": ["ES384"],
+            "name": ["ec-es384"]
+          }
+        }
+      ],
       "org.keycloak.userprofile.UserProfileProvider": [
         {
           "providerId": "declarative-user-profile",
@@ -278,7 +291,7 @@
       "attributes": {
         "use.jwks.url": "true",
         "jwks.url": "http://spire-oidc-discovery.agent-platform.svc.cluster.local:11080/keys",
-        "token.endpoint.auth.signing.alg": "ES256",
+        "token.endpoint.auth.signing.alg": "ES384",
         "standard.token.exchange.enabled": "true"
       },
       "protocolMappers": [

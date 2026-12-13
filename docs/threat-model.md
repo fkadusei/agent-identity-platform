@@ -13,7 +13,10 @@ mitigation we cannot demonstrate is treated as unverified.
 **Threat.** An API key or token is exfiltrated and replayed from elsewhere.
 **Mitigation.** No static workload credentials: identities are short-lived
 SPIFFE SVIDs issued only after Kubernetes attests the workload (namespace +
-service account). Tokens are audience-bound and expire in minutes.
+service account). Tokens are audience-bound and expire in minutes. Signing keys
+are **P-384 / ES384** — the CA and the JWT signer — and verifiers accept ES384
+only (ADR-0016). This is a step toward post-quantum; SPIRE and Keycloak do not
+support ML-DSA yet.
 **Test.** Attack suite #1: a rogue pod in the same namespace requests an identity
 and receives nothing.
 
@@ -24,7 +27,9 @@ and receives nothing.
 to exactly one audience; each resource server enforces `aud` **and** the
 workload the token was issued to (`azp`). Every in-cluster hop is additionally
 mTLS — app-level SPIFFE for agent↔gateway, a service mesh for the rest
-(`tls.md`) — so a token cannot be passively captured on the wire.
+(`tls.md`) — so a token cannot be passively captured on the wire. Verifiers allow
+**ES384 only** (ADR-0016), so a token signed with a weaker or unexpected
+algorithm is refused before its signature is checked.
 **Test.** Attack suite #2: a valid `aud=tool-server` token replayed at the
 customer API returns `403`.
 

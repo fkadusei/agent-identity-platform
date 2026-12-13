@@ -54,7 +54,7 @@ def caller_id(authorization: str | None) -> str:
         _jwks = PyJWKClient(SPIRE_JWKS_URL)
     try:
         key = _jwks.get_signing_key_from_jwt(token).key
-        claims = jwt.decode(token, key, algorithms=["RS256", "ES256"], audience=GATEWAY_AUDIENCE)
+        claims = jwt.decode(token, key, algorithms=["ES384"], audience=GATEWAY_AUDIENCE)
     except jwt.PyJWTError as exc:
         raise HTTPException(status_code=403, detail=f"invalid workload token: {exc}")
     subject = claims.get("sub")

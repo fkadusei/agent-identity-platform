@@ -91,6 +91,9 @@ needs:
 | `kms:ScheduleKeyDeletion` | pruning keys whose liveness signal has gone stale (two weeks) |
 | `tag:GetResources` | tag-based key discovery (`enable_tag_based_key_discovery`) |
 
+With `ca_key_type = ec-p384` (ADR-0016), the plugin creates `ECC_NIST_P384` keys;
+the permissions above already cover `CreateKey` and `Sign` for them.
+
 Two consequences worth deciding before you turn it on: the policy can **create and
 schedule deletion of KMS keys**, so scope it to a dedicated principal (never a
 personal one); and the plugin's default key policy assumes SPIRE *assumes a role*,

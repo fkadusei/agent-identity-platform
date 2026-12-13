@@ -7,6 +7,12 @@ Two layers, and the boundary between them is deliberate (ADR-0012):
 | **App-level SPIFFE mTLS** | every hop between workloads **we own**: `agent ⇄ gateway`, `agent ⇄ tools`, `agent ⇄ api` | the workloads' X.509-SVIDs, and a named caller (a JWT-SVID) on the machine routes |
 | **Service mesh (Linkerd)** | everything else: `keycloak`, `opa`, `postgres`, `sandbox`, the observability stack — and `/metrics` | the mesh's own workload identity |
 
+**Key strength.** The signing keys are **P-384 / ES384**: SPIRE's CA and JWT
+signer (`ca_key_type` / `jwt_key_type = ec-p384`), Keycloak's realm key (ES384),
+and the verifiers accept ES384 only. The X.509-SVID leaf keys are the agent's; the
+CA and the JWT signer are P-384. This is CNSA 2.0-level, **not** post-quantum —
+see [ADR-0016](decisions/ADR-0016-key-sizes-p384.md).
+
 Both are required. Our SPIFFE port **skips the mesh proxy** in both directions
 (`config.linkerd.io/skip-inbound-ports` / `skip-outbound-ports: "8443"`), because a
 proxy that terminated the connection would prove *its* identity and hide the peer's

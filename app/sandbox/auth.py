@@ -42,7 +42,7 @@ def verify(authorization: str | None) -> dict:
     return jwt.decode(
         token,
         key,
-        algorithms=["RS256", "ES256"],
+        algorithms=["ES384"],
         audience=os.environ.get("SANDBOX_AUDIENCE", "").strip(),
         issuer=_issuer(),
     )

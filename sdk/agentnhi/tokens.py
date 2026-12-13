@@ -102,7 +102,7 @@ class TokenVerifier:
             claims = jwt.decode(
                 token,
                 key,
-                algorithms=["RS256", "ES256"],
+                algorithms=["ES384"],
                 audience=audience,
                 issuer=self._settings.keycloak_issuer,
             )

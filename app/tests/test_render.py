@@ -53,3 +53,36 @@ def test_substitution_happens_after_conditionals():
     kept = render.resolve_conditionals("{{#if A}}${VALUE}{{/if}}", {"A": "1"})
     assert kept == "${VALUE}"
     assert render.resolve_conditionals("{{#if A}}${VALUE}{{/if}}", {}) == ""
+
+
+SERVER = (
+    Path(__file__).resolve().parents[2]
+    / "deploy" / "kind" / "manifests" / "spire" / "server.conf.tmpl"
+)
+
+
+def _render_server(env: dict) -> str:
+    import string
+
+    text = SERVER.read_text()
+    return string.Template(render.resolve_conditionals(text, env)).substitute(env)
+
+
+def test_the_ca_and_jwt_signing_keys_are_p384_in_both_keymanager_modes():
+    """ADR-0016: the CA and the JWT signer are P-384 (ES384), whichever KeyManager
+    is in play. The key types live in the server block, outside the conditional —
+    this pins that they cannot drift into one mode only."""
+    disk = _render_server({"KMS_DISK": "1", "SPIRE_DB_PASSWORD": "x"})
+    kms = _render_server(
+        {
+            "KMS_AWS": "1",
+            "KMS_AWS_POLICY": "1",
+            "SPIRE_DB_PASSWORD": "x",
+            "SPIRE_KMS_REGION": "eu-west-1",
+            "SPIRE_KMS_SERVER_ID": "acme-com",
+            "SPIRE_KMS_KEY_POLICY_FILE": "/run/spire/kms/key-policy.json",
+        }
+    )
+    for out in (disk, kms):
+        assert 'ca_key_type  = "ec-p384"' in out
+        assert 'jwt_key_type = "ec-p384"' in out

@@ -215,6 +215,24 @@ rm .env
 > production you rotate in the secret manager and restart consumers, without
 > touching the realm.
 
+### Roll out a key-size change (P-384 / ES384)
+
+The signing keys are P-384 ([ADR-0016](decisions/ADR-0016-key-sizes-p384.md)).
+Moving an existing cluster is a **CA change**, not a config reload:
+
+```bash
+# the demo path: a clean rebuild is the simplest correct move
+./stop.sh --delete && ./scripts/setup.sh
+```
+
+On a long-lived cluster, reset SPIRE's datastore/PVC (or wait out the 1h
+X.509-SVID TTL) and restart the workloads so they fetch fresh SVIDs; confirm the
+published bundle is P-384 with `spire-server bundle show`. Keycloak's import is
+`--override=false`, so a realm signing-key change needs a re-import — delete the
+realm (or the `keycloak` database) and re-run `setup.sh`, the same trade-off as a
+rotated client secret. Verify with `./scripts/tls-check.sh` and a token header of
+`ES384`.
+
 ### Roll out a policy change
 
 See [`policy-lifecycle.md`](policy-lifecycle.md).

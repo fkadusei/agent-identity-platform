@@ -84,3 +84,7 @@ yarn-error.log*
 
 # Local, machine-specific notes (never committed)
 NOTES.md
+
+# Local scratch, not part of this project (another exercise checked out here).
+# Root-anchored: a bare name would match a directory of that name anywhere.
+/cryptographyengineering-rebuild/

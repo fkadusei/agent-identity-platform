@@ -24,6 +24,9 @@ image:
 
 # --- identity (SPIRE) --------------------------------------------------------
 spire:
+  # The SPIRE server is not deployed by this chart. It must be configured with
+  # `ca_key_type = "ec-p384"` and `jwt_key_type = "ec-p384"` (ES384): the services
+  # here verify ES384 only (ADR-0016). SPIRE and Keycloak do not support ML-DSA yet.
   # Paths as seen *inside* the pod.
   socketPath: unix:///run/spire/sockets/agent.sock
   bundlePath: /run/spire/bundle/bundle.crt

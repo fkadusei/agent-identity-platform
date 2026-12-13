@@ -81,7 +81,7 @@ def verify(token: str | None, *, expected_audience: str | None = None) -> str:
         raise WorkloadRejected("this service has no configured audience")
     try:
         key = _keys().get_signing_key_from_jwt(token).key
-        claims = jwt.decode(token, key, algorithms=["RS256", "ES256"], audience=wanted)
+        claims = jwt.decode(token, key, algorithms=["ES384"], audience=wanted)
     except jwt.PyJWTError as exc:
         raise WorkloadRejected(str(exc)) from exc
     subject = claims.get("sub")

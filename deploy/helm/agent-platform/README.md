@@ -22,6 +22,10 @@ wherever they live and point the values at them:
    start (it fetches its identity at boot). `scripts/setup.sh` has the exact
    `spire-server entry create` calls.
 
+   The server must sign with **P-384 / ES384** (`ca_key_type` and
+   `jwt_key_type = "ec-p384"`). The services here verify ES384 only (ADR-0016);
+   SPIRE and Keycloak do not support ML-DSA yet.
+
    A service with a `spiffePort` serves two listeners: that port speaks SPIFFE (an
    SVID on both sides, and a named caller on its machine routes), while `port`
    stays for the browser and tooling, which cannot hold an SVID. The pods also

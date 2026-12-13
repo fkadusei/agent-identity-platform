@@ -78,16 +78,41 @@ def test_wrong_issuer_is_rejected(resolver, make_token):
 
 def test_bad_signature_is_rejected(make_token):
     token = make_token()
-    from cryptography.hazmat.primitives.asymmetric import rsa
+    from cryptography.hazmat.primitives.asymmetric import ec
 
-    # test-only key; signs RS256 test tokens, never protects anything
-    # nosemgrep: python.cryptography.security.insufficient-rsa-key-size.insufficient-rsa-key-size
-    other = rsa.generate_private_key(public_exponent=65537, key_size=2048).public_key()
+    other = ec.generate_private_key(ec.SECP384R1()).public_key()
     with pytest.raises(TokenRejected, match="invalid token"):
         TokenVerifier(
             Settings(keycloak_issuer=ISSUER, audience=AUDIENCE, trusted_workload=AGENT),
             signing_key_resolver=lambda _t: other,
         ).verify(token)
+
+
+def _declared_alg(alg: str, **claims) -> str:
+    """A token whose header names `alg`, with a placeholder signature.
+
+    The allow-list is checked before the signature, so this proves a disallowed
+    algorithm is refused without minting a weak key: a P-256 key is itself below
+    the P-384 floor the platform now enforces.
+    """
+    import base64
+    import json
+
+    def b64(obj) -> str:
+        raw = obj if isinstance(obj, bytes) else json.dumps(obj).encode()
+        return base64.urlsafe_b64encode(raw).rstrip(b"=").decode()
+
+    return f"{b64({'alg': alg, 'typ': 'JWT'})}.{b64(claims)}.{b64(b'placeholder')}"
+
+
+def test_es256_token_is_rejected(resolver):
+    with pytest.raises(TokenRejected, match="invalid token"):
+        verifier(resolver).verify(_declared_alg("ES256", sub="user-123", aud=AUDIENCE))
+
+
+def test_rs256_token_is_rejected(resolver):
+    with pytest.raises(TokenRejected, match="invalid token"):
+        verifier(resolver).verify(_declared_alg("RS256", sub="user-123", aud=AUDIENCE))
 
 
 def test_missing_audience_config_is_an_error(resolver, make_token):

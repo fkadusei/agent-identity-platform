@@ -31,16 +31,14 @@ class _FakeKeys:
 @pytest.fixture
 def spire(monkeypatch):
     """This service (the api) and a SPIRE that signs with a known key."""
-    # test-only key; ES256 requires P-256, as SPIRE's JWT-SVIDs use
-    # nosemgrep: python.cryptography.security.insufficient-ec-key-size.insufficient-ec-key-size
-    key = ec.generate_private_key(ec.SECP256R1())
+    key = ec.generate_private_key(ec.SECP384R1())
     monkeypatch.setenv("WORKLOAD_AUDIENCE", workload.API)
     monkeypatch.setattr(workload, "_jwks", _FakeKeys(key.public_key()))
     monkeypatch.delenv("ALLOWED_WORKLOADS", raising=False)
 
     def token(sub: str, audience: str = workload.API, *, key_override=None, **extra) -> str:
         claims = {"sub": sub, "aud": audience, "iss": "spiffe://acme.com", **extra}
-        return jwt.encode(claims, key_override or key, algorithm="ES256")
+        return jwt.encode(claims, key_override or key, algorithm="ES384")
 
     return token
 
@@ -57,11 +55,36 @@ def test_a_token_for_another_service_is_refused(spire):
 
 
 def test_a_token_from_another_spire_is_refused(spire):
-    # test-only key; ES256 requires P-256, as SPIRE's JWT-SVIDs use
-    # nosemgrep: python.cryptography.security.insufficient-ec-key-size.insufficient-ec-key-size
-    other = ec.generate_private_key(ec.SECP256R1())
+    other = ec.generate_private_key(ec.SECP384R1())
     with pytest.raises(workload.WorkloadRejected):
         workload.verify(spire(workload.AGENT, key_override=other))
+
+
+def _declared_alg(alg: str, **claims) -> str:
+    """A token whose header names `alg`, with a placeholder signature.
+
+    The allow-list is checked before the signature, so this proves a disallowed
+    algorithm is refused without minting a weak key: a P-256 key is itself below
+    the P-384 floor this platform now enforces.
+    """
+    import base64
+    import json
+
+    def b64(obj) -> str:
+        raw = obj if isinstance(obj, bytes) else json.dumps(obj).encode()
+        return base64.urlsafe_b64encode(raw).rstrip(b"=").decode()
+
+    return f"{b64({'alg': alg, 'typ': 'JWT'})}.{b64(claims)}.{b64(b'placeholder')}"
+
+
+def test_an_es256_token_is_refused(spire):
+    with pytest.raises(workload.WorkloadRejected):
+        workload.verify(_declared_alg("ES256", sub=workload.AGENT, aud=workload.API))
+
+
+def test_an_rs256_token_is_refused(spire):
+    with pytest.raises(workload.WorkloadRejected):
+        workload.verify(_declared_alg("RS256", sub=workload.AGENT, aud=workload.API))
 
 
 def test_a_missing_token_is_refused(spire):
@@ -72,11 +95,9 @@ def test_a_missing_token_is_refused(spire):
 def test_a_token_without_a_subject_is_refused(spire):
     import jwt as pyjwt
 
-    # test-only key; ES256 requires P-256, as SPIRE's JWT-SVIDs use
-    # nosemgrep: python.cryptography.security.insufficient-ec-key-size.insufficient-ec-key-size
-    key = ec.generate_private_key(ec.SECP256R1())
+    key = ec.generate_private_key(ec.SECP384R1())
     # Sign with the *right* key but no subject — there is nothing to allow.
-    anonymous = pyjwt.encode({"aud": workload.API}, key, algorithm="ES256")
+    anonymous = pyjwt.encode({"aud": workload.API}, key, algorithm="ES384")
     with pytest.raises(workload.WorkloadRejected):
         workload.verify(anonymous)
 
