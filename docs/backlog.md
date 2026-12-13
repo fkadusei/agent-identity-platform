@@ -1110,10 +1110,9 @@ not infrastructure. The live eval stays deliberately out of CI (S5).
   `setup.sh`) with the final template: SPIRE's CA is `secp384r1`, the realm's
   JWKS has only `EC P-384 / ES384`, and both a user token and a JWT-SVID are
   `ES384`. `attack-tests.sh`, `tenancy-tests.sh`, `tls-check.sh`,
-  `revocation-tests.sh` and `repair-spire.sh` all pass. `demo.sh` passes through
-  the in-cluster stub: the host Ollama was not reachable from the cluster during
-  verification (it bound IPv6-only after a restart), which is an environment
-  issue, not a key one — the identity/policy/approval path is identical.
+  `revocation-tests.sh` and `repair-spire.sh` all pass, and `demo.sh` passes with
+  the real local model (`llama3.2:3b` through the gateway): read → `$200` held →
+  approved → issued.
 
 ## Not slices (documented limits)
 
