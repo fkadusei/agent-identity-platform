@@ -1070,6 +1070,50 @@ not infrastructure. The live eval stays deliberately out of CI (S5).
   or introspection variant. It **degrades safely** — unconfigured, the call falls back
   to `X-Tenant`.
 
+## S32 — Signing keys at P-384 / ES384 — **done**
+
+- **What:** move the platform's signing keys from P-256 / RSA-2048 to P-384
+  (ES384): SPIRE's CA and JWT signer, Keycloak's realm key, the verifiers'
+  allowlist, and the test keys. Remove the temporary `# nosemgrep` notes PR 173
+  added to the test keys.
+- **Why:** semgrep's `p/default` now requires P-384 / RSA-3072, and the stricter
+  (CNSA 2.0-level) guidance does too. A suppression note hid a real weakness; the
+  fix is the key, not the annotation.
+- **Built:**
+  - **SPIRE** — `ca_key_type = "ec-p384"` and `jwt_key_type = "ec-p384"` in
+    `deploy/kind/manifests/spire/server.conf.tmpl`; both KeyManager modes render
+    them. The Helm chart consumes an external SPIRE, so its README/values state
+    the requirement instead of setting it.
+  - **Keycloak** — `defaultSignatureAlgorithm: ES384` and an `ec-generated`
+    ES384 key provider in `realm.json.tmpl`; the agent's `private_key_jwt`
+    assertion alg is ES384.
+  - **Verifiers** — an explicit `["ES384"]` allowlist in
+    `sdk/agentnhi/tokens.py`, `app/common/workload.py`, `app/gateway/app.py` and
+    `app/sandbox/auth.py`. RS256 and ES256 are refused; each has a test.
+  - **Tests** — P-384 keys and ES384 tokens; every `# nosemgrep` note deleted.
+    The negative tests declare a disallowed `alg` in the header with a
+    placeholder signature, so no weak key is generated to prove the refusal.
+  - **AWS KMS** — `ca_key_type = ec-p384` makes the plugin create
+    `ECC_NIST_P384` keys; the existing IAM actions cover `CreateKey`/`Sign`
+    (`docs/ha.md`).
+- **Not post-quantum, stated:** SPIRE 1.12.4 and Keycloak 26.6.4 do not support
+  ML-DSA/ML-KEM. P-384 is a step, and the verifier allowlist is where a future
+  algorithm lands (ADR-0016).
+- **Rollout, named:** a CA change is a maintenance-window operation. On kind the
+  simple path is a clean rebuild (`./stop.sh --delete && ./scripts/setup.sh`);
+  an existing cluster must reset the SPIRE datastore/PVC (or wait out the 1h SVID
+  TTL) and re-import the realm, because the Keycloak import is `--override=false`
+  (`docs/operator-guide.md`).
+- **Verified by:** app **286 passed / 23 skipped**, SDK **36**, OPA **45/45**;
+  `semgrep scan --config p/default --error` clean with **no `nosemgrep` notes**;
+  the ten CI checks; and on a clean kind rebuild (`stop.sh --delete` →
+  `setup.sh`) with the final template: SPIRE's CA is `secp384r1`, the realm's
+  JWKS has only `EC P-384 / ES384`, and both a user token and a JWT-SVID are
+  `ES384`. `attack-tests.sh`, `tenancy-tests.sh`, `tls-check.sh`,
+  `revocation-tests.sh` and `repair-spire.sh` all pass, and `demo.sh` passes with
+  the real local model (`llama3.2:3b` through the gateway): read → `$200` held →
+  approved → issued.
+
 ## Not slices (documented limits)
 
 - **There is exactly one agent, by construction.** One workload, one SPIFFE ID

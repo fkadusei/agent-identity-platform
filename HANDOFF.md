@@ -25,10 +25,11 @@
   added cross-page search, **S26** reaps a retired workload's SPIRE entry and
   Keycloak client, **S28** made the vendor call on-behalf-of the user (a second token
   exchange, ADR-0014), **S29** hardened revocation (a fail-closed option, and a refusal
-  that names the revocation), and **S31** polished the docs search. Done: **S1–S26,
-  S28–S29, S31**; reserved: **S27, S30**.
+  that names the revocation), **S31** polished the docs search, and **S32** moved the
+  signing keys to P-384 / ES384 (CNSA 2.0 level; ADR-0016). Done: **S1–S26,
+  S28–S29, S31–S32**; reserved: **S27, S30**.
 - **Repo:** `github.com/fkadusei/agent-identity-platform` — **public**, MIT.
-- **Last updated:** 2026-10-05
+- **Last updated:** 2026-12-13
 
 ## Resuming work in a fresh session
 
@@ -82,8 +83,8 @@ Then open **https://localhost:8443**. Demo users:
 ## Test everything
 
 ```sh
-.venv/bin/python -m pytest -q          # app: 244 passed (23 Postgres tests skip)
-sdk/.venv/bin/python -m pytest sdk -q  # SDK: 34 passed (quiet config: no summary line,
+.venv/bin/python -m pytest -q          # app: 286 passed (23 Postgres tests skip)
+sdk/.venv/bin/python -m pytest sdk -q  # SDK: 36 passed (quiet config: no summary line,
                                        #   so check the exit code or count the dots)
 docker run --rm -v "$PWD":/w -w /w openpolicyagent/opa:1.9.0 test policy/   # policy: 45 passed
 python3 scripts/check-docs-pages.py    # the pages: nav, links, and every quoted line
@@ -257,7 +258,9 @@ Keycloak client), and **S29** (`REVOCATION_FAIL_CLOSED=1` refuses when the denyl
 is unavailable; a revoked agent's run names the revocation, `cause=revoked`), **S31**
 (the docs search stems, ranks with phrase/title bonuses, and highlights), and **S28**
 (the tool server exchanges the user's token for a vendor-audienced one — the vendor
-sees the user, ADR-0014).
+sees the user, ADR-0014), and **S32** (signing keys at P-384 / ES384 — SPIRE's CA
+and JWT signer, Keycloak's realm, an ES384-only verifier allowlist, and P-384 test
+keys with no `nosemgrep` notes; ADR-0016).
 
 ## The repository is public
 
@@ -293,6 +296,7 @@ Recorded as ADRs in [`docs/decisions/`](docs/decisions/):
 - ADR-0013 Provider-agnostic models and what a cloud model may see (cloud is opt-in; the per-tenant/tool rule is left to policy)
 - ADR-0014 Downstream on-behalf-of: the tool server exchanges the user's token for a vendor-audienced one
 - ADR-0015 Choosing a model: local-first, any OpenAI-compatible endpoint, or an in-cluster stub
+- ADR-0016 Signing keys at P-384 / ES384 (CNSA 2.0 level; a step toward post-quantum, not post-quantum)
 
 ## Governance (as configured)
 

@@ -1007,7 +1007,7 @@ esac</pre>
     Every SVID issuance is one <code>Sign</code>. From inside the cluster, fetching an identity
     took <b>5 ms</b> (X.509-SVID, p50) and <b>18 ms</b> (JWT-SVID, p50) — and the running cost is
     that request count against your region's KMS price. Checked against a live key: the plugin
-    created its own P-256 signing keys, both replicas served a <b>byte-identical trust bundle</b>,
+    created its own P-384 signing keys, both replicas served a <b>byte-identical trust bundle</b>,
     and deleting a replica left the survivor issuing SVIDs with <b>no workload restarted</b>. The
     base credential behaved too — its own <code>kms:ListAliases</code> was denied, because it may
     only assume the role.
@@ -2154,7 +2154,7 @@ return TokenExchanger(self._settings).exchange(
 "attributes": {
   "use.jwks.url": "true",
   "jwks.url": "http://spire-oidc-discovery.agent-platform.svc.cluster.local:11080/keys",
-  "token.endpoint.auth.signing.alg": "ES256",
+  "token.endpoint.auth.signing.alg": "ES384",
   "standard.token.exchange.enabled": "true"
 },</pre>
   </div>
@@ -2518,7 +2518,7 @@ workload = act.get("sub") or claims.get("azp") or "?"</pre>
 <pre>            claims = jwt.decode(
                 token,
                 key,
-                algorithms=["RS256", "ES256"],
+                algorithms=["ES384"],
                 audience=audience,
                 issuer=self._settings.keycloak_issuer,
             )</pre>
@@ -2685,10 +2685,10 @@ CredentialComposer "jti" {
 <pre>"clientAuthenticatorType": "client-jwt",
 "use.jwks.url": "true",
 "jwks.url": "http://spire-oidc-discovery.agent-platform.svc.cluster.local:11080/keys",
-"token.endpoint.auth.signing.alg": "ES256",</pre>
+"token.endpoint.auth.signing.alg": "ES384",</pre>
   </div>
   <p>
-    Read together: the assertion is signed with the workload's own key (ES256) and Keycloak
+    Read together: the assertion is signed with the workload's own key (ES384) and Keycloak
     verifies it against SPIRE's published JWKS — there is <b>no client secret</b> anywhere in
     this. That is the whole point of using the SVID as the credential.
   </p>
