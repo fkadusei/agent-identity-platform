@@ -26,7 +26,7 @@
   Keycloak client, **S28** made the vendor call on-behalf-of the user (a second token
   exchange, ADR-0014), **S29** hardened revocation (a fail-closed option, and a refusal
   that names the revocation), **S31** polished the docs search, and **S32** moved the
-  signing keys to P-384 / ES384 (CNSA 2.0 level; ADR-0016). Done: **S1–S26,
+  signing keys to P-384 / ES384 (CNSA 1.0 level; ADR-0016). Done: **S1–S26,
   S28–S29, S31–S32**; reserved: **S27, S30**.
 - **Repo:** `github.com/fkadusei/agent-identity-platform` — **public**, MIT.
 - **Last updated:** 2026-12-13
@@ -296,7 +296,7 @@ Recorded as ADRs in [`docs/decisions/`](docs/decisions/):
 - ADR-0013 Provider-agnostic models and what a cloud model may see (cloud is opt-in; the per-tenant/tool rule is left to policy)
 - ADR-0014 Downstream on-behalf-of: the tool server exchanges the user's token for a vendor-audienced one
 - ADR-0015 Choosing a model: local-first, any OpenAI-compatible endpoint, or an in-cluster stub
-- ADR-0016 Signing keys at P-384 / ES384 (CNSA 2.0 level; a step toward post-quantum, not post-quantum)
+- ADR-0016 Signing keys at P-384 / ES384 (CNSA 1.0 level, RFC 9151; a step toward post-quantum, not post-quantum)
 
 ## Governance (as configured)
 
