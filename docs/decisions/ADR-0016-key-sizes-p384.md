@@ -17,10 +17,11 @@ That was the scanner being right: a suppression note hides a finding instead of
 fixing it.
 
 The guidance this follows is the **original CNSA suite — CNSA 1.0** (RFC 9151),
-which specifies P-384 (and P-521) for elliptic-curve signatures. It is *not*
-CNSA 2.0: CNSA 2.0 has **no** elliptic-curve algorithms — it replaces them with
-**ML-DSA-87** — and it is not post-quantum. SPIRE 1.12.4 and Keycloak 26.6.4 do
-not support ML-DSA yet, so a post-quantum migration is a separate, later step.
+which specifies P-384 (and P-521) for elliptic-curve signatures. This is *not*
+CNSA 2.0: CNSA 2.0 has **no** elliptic-curve algorithms and replaces them with
+the post-quantum **ML-DSA-87**. P-384 is therefore a step toward post-quantum,
+not a post-quantum algorithm. SPIRE 1.12.4 and Keycloak 26.6.4 do not support
+ML-DSA yet, so that migration is a separate, later step.
 
 ## Decision
 
