@@ -94,6 +94,41 @@ kubectl -n agent-platform port-forward svc/prometheus 9090:9090
 curl -s 'localhost:9090/api/v1/query?query=agent_platform_audit_events_total'
 ```
 
+## Alerts and routing
+
+Prometheus evaluates the rules in `deploy/kind/manifests/observability/prometheus-rules.yaml`
+and sends firing alerts to **Alertmanager** (`alertmanager:9093`). Alertmanager
+groups and deduplicates them; the default receivers are placeholders so alerts are
+visible in its UI/API until you point a receiver at a webhook, Slack or PagerDuty.
+Add a `webhook_configs` (or `slack_configs`/`pagerduty_configs`) entry to the
+`default` and `critical` receivers in the `alertmanager-config` ConfigMap, then
+`kubectl -n agent-platform rollout restart deploy/alertmanager`.
+
+```bash
+kubectl -n agent-platform port-forward svc/alertmanager 9093:9093
+# open http://localhost:9093 — firing alerts, silences, receiver status
+```
+
+The rules include the outage-specific ones:
+
+| Alert | Fires when | Severity |
+| --- | --- | --- |
+| `PodCrashLooping` | a platform pod's container is in `CrashLoopBackOff`, or restarts more than 3 times in 15m | critical |
+| `SpireServerDown` | no `spire-server` StatefulSet replica is ready (2m) | critical |
+| `SpireAgentNotReady` | a `spire-agent` DaemonSet pod is not ready (2m) | critical |
+| `ApiDown` | no API replica is scrapeable (5m) | critical |
+| `TargetDown`, `TraceExportFailing`, `NoTracesFlowing`, `LoginFailureSpike`, `PolicyDenialSpike`, `ApprovalBacklog` | as named | warning |
+
+`PodCrashLooping` and the two SPIRE alerts read Kubernetes object state from
+**kube-state-metrics** (`deploy/kind/manifests/observability/alerting.yaml`), a
+read-only exporter restricted to `pods`, `deployments`, `daemonsets` and
+`statefulsets` list/watch. Prometheus alone only knows `up` for scrape targets, so
+a pod that is Running-but-crashing would be invisible without it. The SPIRE
+alerts are the tripwire for the 2026-11-19 failure mode: a stale SPIRE agent made
+the app tier crash-loop, and before these rules nothing reported it until a user
+hit a 503. A critical alert inhibits a warning with the same `alertname` and
+`namespace` (e.g. `SpireServerDown` silences the generic `TargetDown` noise).
+
 ## Design notes
 
 - **Telemetry is optional.** With `OTEL_EXPORTER_OTLP_ENDPOINT` unset, every

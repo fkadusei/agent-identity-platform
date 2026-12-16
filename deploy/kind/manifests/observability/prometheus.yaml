@@ -5,6 +5,8 @@
 #                   (from the audit stream), approval backlog, request rates
 #   otel-collector  span export health
 #   opa             Go runtime metrics
+#   kube-state-metrics  pod/deployment/daemonset state (crash-loops, SPIRE ready)
+#   alertmanager    alert routing health
 #
 # The api is scraped **per pod**, not through its Service. Its counters are
 # per-process, so a Service that round-robins scrapes between replicas makes them
@@ -51,6 +53,10 @@ data:
       scrape_interval: 15s
     rule_files:
       - /etc/prometheus/rules/*.yml
+    alerting:
+      alertmanagers:
+        - static_configs:
+            - targets: ["alertmanager:9093"]
     scrape_configs:
       - job_name: api
         metrics_path: /metrics
@@ -76,6 +82,12 @@ data:
       - job_name: opa
         static_configs:
           - targets: ["opa:8181"]
+      - job_name: kube-state-metrics
+        static_configs:
+          - targets: ["kube-state-metrics:8080"]
+      - job_name: alertmanager
+        static_configs:
+          - targets: ["alertmanager:9093"]
 ---
 apiVersion: apps/v1
 kind: Deployment

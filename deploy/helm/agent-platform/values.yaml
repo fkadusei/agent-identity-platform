@@ -247,6 +247,12 @@ observability_stack:
   prometheus:
     enabled: true
     image: prom/prometheus:v3.1.0
+  alertmanager:
+    enabled: true
+    image: prom/alertmanager:v0.28.1
+  kubeStateMetrics:
+    enabled: true
+    image: registry.k8s.io/kube-state-metrics/kube-state-metrics:v2.14.0
   grafana:
     enabled: true
     image: grafana/grafana:11.4.0

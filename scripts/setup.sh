@@ -476,12 +476,14 @@ kubectl apply -f "$MANIFESTS/observability/" >/dev/null
 # Restart Prometheus as well: its scrape config is a ConfigMap and it reads it at
 # startup, so on a re-run new jobs (and the per-pod relabelling) would otherwise
 # never take effect — the same trap as OPA's mounted bundle and the app images.
-kubectl -n $NS rollout restart deploy/prometheus >/dev/null
+kubectl -n $NS rollout restart deploy/prometheus deploy/alertmanager >/dev/null
 kubectl -n $NS rollout status deploy/otel-collector --timeout=180s >/dev/null
 kubectl -n $NS rollout status deploy/jaeger --timeout=180s >/dev/null
 kubectl -n $NS rollout status deploy/prometheus --timeout=180s >/dev/null
 kubectl -n $NS rollout status deploy/grafana --timeout=180s >/dev/null
-ok "otel-collector, jaeger, prometheus + grafana ready (traces, metrics, dashboard)"
+kubectl -n $NS rollout status deploy/alertmanager --timeout=180s >/dev/null
+kubectl -n $NS rollout status deploy/kube-state-metrics --timeout=180s >/dev/null
+ok "otel-collector, jaeger, prometheus, alertmanager + grafana ready (traces, metrics, alerts, dashboard)"
 
 say "9. platform services"
 # Which model the gateway uses, taken from .env so that swapping one does not mean

@@ -1,0 +1,107 @@
+groups:
+  - name: agent-platform
+    rules:
+      - alert: ApiDown
+        expr: up{job="api"} == 0
+        for: 5m
+        labels:
+          severity: critical
+        annotations:
+          summary: "The API is not scrapeable — every replica is down or unready"
+          description: >-
+            Check the api pods, and first the identity tier: a missing SVID
+            crash-loops api/tools/agent/gateway. Recovery:
+            ./scripts/repair-spire.sh (operator guide, Troubleshooting).
+
+      - alert: PodCrashLooping
+        # Waiting reason catches a container parked in CrashLoopBackOff; the
+        # restart-rate arm catches one that exits and restarts fast enough
+        # that a scrape can miss the waiting phase.
+        expr: >-
+          kube_pod_container_status_waiting_reason{namespace="agent-platform",reason="CrashLoopBackOff"} > 0
+          or
+          increase(kube_pod_container_status_restarts_total{namespace="agent-platform"}[15m]) > 3
+        for: 5m
+        labels:
+          severity: critical
+        annotations:
+          summary: "{{ $labels.pod }}/{{ $labels.container }} is in CrashLoopBackOff"
+          description: >-
+            A platform pod keeps restarting. If it is api/tools/agent/gateway,
+            check SPIRE first (a missing SVID crash-loops them):
+            ./scripts/repair-spire.sh (operator guide, Troubleshooting).
+
+      - alert: SpireServerDown
+        expr: kube_statefulset_status_replicas_ready{namespace="agent-platform",statefulset="spire-server"} == 0
+        for: 2m
+        labels:
+          severity: critical
+        annotations:
+          summary: "No SPIRE server replica is available — SVID issuance is down"
+          description: >-
+            Without a SPIRE server, workloads cannot fetch or rotate SVIDs;
+            the app tier will start failing as existing SVIDs expire. Check
+            the spire-server pod's probes and logs.
+
+      - alert: SpireAgentNotReady
+        expr: >-
+          kube_daemonset_status_desired_number_scheduled{namespace="agent-platform",daemonset="spire-agent"}
+          - kube_daemonset_status_number_ready{namespace="agent-platform",daemonset="spire-agent"} > 0
+        for: 2m
+        labels:
+          severity: critical
+        annotations:
+          summary: "A SPIRE agent is not ready — workloads on that node have no identity"
+          description: >-
+            The Workload API socket is served by the per-node spire-agent
+            DaemonSet. A not-ready agent means pods on its node fail to fetch
+            SVIDs. Check kubectl -n agent-platform logs ds/spire-agent.
+
+      - alert: TargetDown
+        expr: up == 0
+        for: 10m
+        labels:
+          severity: warning
+        annotations:
+          summary: "Prometheus cannot scrape {{ $labels.job }}"
+          description: "A scrape target has been down for 10 minutes."
+
+      - alert: LoginFailureSpike
+        expr: rate(agent_platform_logins_total{result="failed"}[5m]) > 0.2
+        for: 10m
+        labels:
+          severity: warning
+        annotations:
+          summary: "Elevated login failures — possible credential stuffing"
+
+      - alert: PolicyDenialSpike
+        expr: rate(agent_platform_audit_events_total{event="tool.denied"}[5m]) > 0.5
+        for: 10m
+        labels:
+          severity: warning
+        annotations:
+          summary: "Policy denials spiking — a misbehaving agent or a bad policy?"
+
+      - alert: ApprovalBacklog
+        expr: agent_platform_approvals_pending > 10
+        for: 30m
+        labels:
+          severity: warning
+        annotations:
+          summary: "Approvals are piling up — is anyone on call?"
+
+      - alert: TraceExportFailing
+        expr: rate(otelcol_exporter_send_failed_spans[5m]) > 0
+        for: 10m
+        labels:
+          severity: warning
+        annotations:
+          summary: "Traces are failing to export — observability gap"
+
+      - alert: NoTracesFlowing
+        expr: rate(otelcol_exporter_sent_spans[10m]) == 0
+        for: 15m
+        labels:
+          severity: warning
+        annotations:
+          summary: "No spans exported — is traffic reaching the services?"
