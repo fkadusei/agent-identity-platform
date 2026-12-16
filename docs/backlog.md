@@ -1239,6 +1239,21 @@ not infrastructure. The live eval stays deliberately out of CI (S5).
   aggregation inside the gateway); the histogram is process-local and resets on
   restart (expected for a Prometheus histogram).
 
+## S36 — Leaf-key note (X.509-SVID leaves are EC P-256) — **done**
+
+- **What:** record explicitly that the SPIRE-agent-generated X.509-SVID **leaf**
+  keys remain EC P-256 even though the CA, JWT signer and Keycloak realm key are
+  P-384 / ES384.
+- **Why:** S32/ADR-0016 moved the signing keys; a reader could reasonably assume
+  the leaf keys moved too. They did not: SPIRE 1.12.4's
+  `workload_x509_svid_key_type` allows only `rsa-2048` or `ec-p256`, so P-384
+  leaf keys are blocked on SPIRE support, not on configuration here.
+- **Built:** ADR-0016 gains "Known limit: X.509-SVID leaf keys stay EC P-256"
+  (S36); `docs/tls.md` states it next to the key-strength summary; this entry.
+  No behaviour/config change — the limit is named, the future lever is the
+  SPIRE agent config when a P-384/ML-DSA leaf type is supported.
+- **Verified by:** docs pages consistent (`scripts/check-docs-pages.py`).
+
 ## Not slices (documented limits)
 
 - **There is exactly one agent, by construction.** One workload, one SPIFFE ID
