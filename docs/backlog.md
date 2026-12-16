@@ -1289,6 +1289,37 @@ not infrastructure. The live eval stays deliberately out of CI (S5).
   policy and wiring are enabled); an existing cluster needs the realm re-import
   to gain the new Keycloak client, as with any realm-template change.
 
+## S38 — Approval expiry and notification — **done**
+
+- **What:** pending approvals expire (default 1h, `APPROVAL_TTL_SECONDS`); an
+  expired approval leaves the pending queue, cannot be decided, and never
+  verifies; a new pending approval can notify an out-of-band webhook
+  (`APPROVAL_WEBHOOK_URL`).
+- **Why:** a pending high-risk action should not wait forever, and an old
+  approval should not be replayable indefinitely; a reviewer not watching the
+  console should still be told.
+- **Built:**
+  - `app/approvals/store.py` — `Approval.expires_at` (`created_at` + TTL),
+    `expired` property and `as_dict()` field; both stores set it, sweep expired
+    pending approvals to `status="expired"` (nothing expired is pending or
+    countable), refuse to decide an expired one and never verify an expired
+    approval (even one approved before expiry). Postgres schema gains
+    `expires_at` with an `ALTER TABLE ... IF NOT EXISTS` migration.
+  - `app/approvals/notify.py` — best-effort webhook POST on create (payload has
+    approval id, tool, user, tenant, reason, timestamps; **no tool args**), 3s
+    timeout, failures swallowed and audited; no URL → no-op.
+  - `app/api/main.py` — `approval.created` includes `expires_at`; notify success/
+    failure audited (`approval.notified` / `approval.notify_failed`); deciding an
+    expired approval returns 409 `approval has expired`.
+  - Manifests/Helm: API env `APPROVAL_TTL_SECONDS=3600` and optional
+    `approval-webhook` secret; operator guide section; privacy doc stale
+    "not built" wording fixed.
+- **Verified by:** store tests (reports expiry, leaves pending queue, cannot be
+  decided, stops verifying after expiry), Postgres store tests, notify tests
+  (payload/no args, no-url no-op, failure swallowed), API tests (expires_at in
+  response, expired decision 409, notifier called); app **317 passed / 25
+  skipped**, OPA **74/74**, SDK **42**; semgrep clean; docs pages consistent.
+
 ## Not slices (documented limits)
 
 - **There is exactly one agent, by construction.** One workload, one SPIFFE ID

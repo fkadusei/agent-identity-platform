@@ -196,6 +196,28 @@ curl -s --cacert $CA -X DELETE $API/admin/users/<id>/roles/manager \
   -H "authorization: Bearer $TOKEN"
 ```
 
+### Approvals that expire, and notifications (S38)
+
+A pending approval is valid for `APPROVAL_TTL_SECONDS` (default **3600**, one
+hour); once past `expires_at` it leaves the pending queue (`status: "expired"`),
+cannot be approved or denied, and never verifies — an approval that was granted
+but has since expired also stops verifying, so an old approval cannot be replayed
+later. `GET /approvals` and `POST /approvals` include `expires_at` and `expired`.
+
+To tell approvers out of band, set `APPROVAL_WEBHOOK_URL` (the API POSTs a small
+JSON notice — approval id, tool, user, tenant, reason, expiry; never the tool
+arguments) and the API records `approval.notified` / `approval.notify_failed`:
+
+```bash
+kubectl -n agent-platform create secret generic approval-webhook \
+  --from-literal=url=https://hooks.example/approvals
+kubectl -n agent-platform rollout restart deploy/api
+```
+
+A dead webhook never blocks an approval (best-effort, 3s timeout). The
+`ApprovalBacklog` alert in [`observability.md`](observability.md) still catches a
+queue nobody is draining.
+
 ### Rotate a secret
 
 Client secrets and the admin service-account secret live in the gitignored

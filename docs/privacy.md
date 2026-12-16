@@ -58,10 +58,9 @@ rather than prevented (threat T11), and four things bound it today:
 - the read itself still needs the `privacy` role and a manager's approval, on
   every attempt.
 
-The control that would close the cloud case is a policy question, not a bug fix:
-*may a run that read personal data continue only on a local model?* That is
-**S17**, and it is not built. Until it is, the answer to "does personal data reach
-the model?" is: only the model you already chose, which is local by default.
+The control that closes the cloud case is the **S27 policy rule** below: a run
+that has read personal data may only continue on a local model. With the default
+local model nothing leaves the machine either way.
 
 ## Cloud models and personal data
 

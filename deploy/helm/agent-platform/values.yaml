@@ -115,6 +115,8 @@ services:
         value: "1"
       - name: DEFAULT_TENANT
         value: acme
+      - name: APPROVAL_TTL_SECONDS
+        value: "3600"
       - name: PORTAL_SECRET
         valueFrom:
           secretKeyRef: { name: platform-secrets, key: PORTAL_SECRET }

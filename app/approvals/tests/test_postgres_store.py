@@ -148,3 +148,31 @@ def test_an_approval_does_not_verify_across_tenants(store):
         agent="spiffe://acme.net/agent",
         tenant=ACME,
     )
+
+
+# --- expiry (S38) -------------------------------------------------------------
+
+
+def test_an_expired_approval_is_not_pending_or_decidable(store, monkeypatch):
+    monkeypatch.setenv("APPROVAL_TTL_SECONDS", "0")
+    a = _create(store)
+    assert a.id not in {x.id for x in store.pending(ACME)}
+    assert store.get(a.id, ACME).status == "expired"
+    assert store.decide(a.id, approver="manager", approved=True, tenant=ACME) is None
+
+
+def test_an_approval_that_expires_after_approval_stops_verifying(store):
+    import time
+
+    a = _create(store)
+    store.decide(a.id, approver="manager", approved=True, tenant=ACME)
+    with connect(URL) as conn:
+        conn.execute("UPDATE approvals SET expires_at = %s WHERE id = %s", (time.time() - 1, a.id))
+    assert not store.verify(
+        a.id,
+        tool="refunds.issue",
+        args={"order_id": "o-1001", "amount": 200},
+        user="alice",
+        agent="spiffe://acme.net/agent",
+        tenant=ACME,
+    )

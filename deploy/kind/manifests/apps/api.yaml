@@ -127,6 +127,18 @@ spec:
             # cannot choose its own tenant (see docs/enrollment-and-roles.md).
             - name: DEFAULT_TENANT
               value: acme
+            # Pending approvals expire after this long, and a stale approved
+            # action no longer verifies (S38).
+            - name: APPROVAL_TTL_SECONDS
+              value: "3600"
+            # Optional: a webhook told when an approval needs a reviewer. The
+            # Secret is optional, so the default install needs none.
+            - name: APPROVAL_WEBHOOK_URL
+              valueFrom:
+                secretKeyRef:
+                  name: approval-webhook
+                  key: url
+                  optional: true
             # Durable approvals. Without a database configured the store is
             # in-memory; the password is a Secret reference, so no credential
             # appears in a URL.

@@ -48,6 +48,7 @@ from app.api.roles import router as roles_router
 from app.api.revocations import build_revocations
 from app.audit.store import build_audit_store
 from app.approvals import ApprovalStore
+from app.approvals.notify import notify_pending
 from app.approvals.store import build_store
 from app.common import hop, metrics, revocation, workload
 from app.common.telemetry import instrument_fastapi, setup_telemetry
@@ -231,7 +232,14 @@ def create_approval(
         sub=delegation.user,
         tenant=delegation.tenant or "",
         tool=tool,
+        expires_at=approval.expires_at,
     )
+    # Tell whoever is on call (S38). Best-effort: a webhook failure is audited
+    # but never blocks a request that policy permits to wait for approval.
+    if notify_pending(approval):
+        audit("approval.notified", approval_id=approval.id, tool=tool)
+    elif os.environ.get("APPROVAL_WEBHOOK_URL", "").strip():
+        audit("approval.notify_failed", approval_id=approval.id, tool=tool)
     return approval.as_dict()
 
 
@@ -274,6 +282,9 @@ def decide_approval(
     delegation: Delegation = Depends(require_roles("manager")),
     store: ApprovalStore = Depends(get_store),
 ) -> dict:
+    existing = store.get(approval_id, delegation.tenant or "")
+    if existing is not None and existing.status == "expired":
+        raise HTTPException(status_code=409, detail="approval has expired")
     approval = store.decide(
         approval_id,
         approver=delegation.user,
