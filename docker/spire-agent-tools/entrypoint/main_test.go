@@ -4,6 +4,7 @@ import (
 	"os"
 	"path/filepath"
 	"testing"
+	"time"
 )
 
 func TestClearDataDirRemovesStaleStateAndRecreates(t *testing.T) {
@@ -39,5 +40,24 @@ func TestClearDataDirCreatesAMissingDirectory(t *testing.T) {
 	}
 	if info, err := os.Stat(dir); err != nil || !info.IsDir() {
 		t.Fatalf("expected data dir to be created: %v", err)
+	}
+}
+
+
+func TestWaitForFileSeesAFileThatAppears(t *testing.T) {
+	dir := t.TempDir()
+	path := filepath.Join(dir, "bundle.crt")
+	go func() {
+		time.Sleep(150 * time.Millisecond)
+		_ = os.WriteFile(path, []byte("pem"), 0o600)
+	}()
+	if !waitForFile(path, 2*time.Second) {
+		t.Fatal("expected waitForFile to see the file")
+	}
+}
+
+func TestWaitForFileTimesOut(t *testing.T) {
+	if waitForFile(filepath.Join(t.TempDir(), "absent"), 50*time.Millisecond) {
+		t.Fatal("expected waitForFile to time out")
 	}
 }
