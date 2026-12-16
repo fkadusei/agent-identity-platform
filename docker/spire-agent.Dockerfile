@@ -40,4 +40,6 @@ COPY --from=build /out/agent-entrypoint /opt/spire/bin/agent-entrypoint
 COPY --from=build /out/agent-probe /opt/spire/bin/agent-probe
 # Start through the wrapper so a container restart (including after a failed
 # liveness probe) wipes the emptyDir-backed data dir and re-attests (S43).
-ENTRYPOINT ["/opt/spire/bin/agent-entrypoint"]
+# The base image entrypoint was `spire-agent run`; keep the `run` subcommand
+# alongside our wrapper (its args are passed through to spire-agent).
+ENTRYPOINT ["/opt/spire/bin/agent-entrypoint", "run"]
