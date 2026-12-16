@@ -230,6 +230,12 @@ services:
         value: "60"
       - name: LLM_TOKEN_BUDGET_PER_DAY
         value: "200000"
+      - name: LLM_TENANT_BUDGETS
+        value: ""
+      - name: LLM_TOOL_BUDGETS
+        value: ""
+      - name: LLM_ROUTES
+        value: ""
       - name: LLM_API_KEY
         valueFrom:
           secretKeyRef: { name: llm-api-key, key: LLM_API_KEY, optional: true }

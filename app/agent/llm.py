@@ -208,11 +208,22 @@ def gateway_route() -> str | None:
         client.close()
 
 
-def _chat(prompt: str) -> str:
-    """Return the model's reply, via the gateway when configured."""
+def _chat(prompt: str, *, tenant: str | None = None, tool: str | None = None) -> str:
+    """Return the model's reply, via the gateway when configured.
+
+    Sends the tenant and the tool path as `X-Tenant` / `X-Tool` metadata for the
+    gateway's per-tenant/tool budgets and model routing (S41). It is metadata the
+    gateway trusts because the caller is the proved agent SVID, like S27's
+    policy context; it never widens authorization.
+    """
     gateway = os.environ.get("LLM_GATEWAY_URL")
     if gateway:
         client = _mtls_client()
+        headers = {"Authorization": f"Bearer {_workload_token()}"}
+        if tenant:
+            headers["X-Tenant"] = tenant
+        if tool:
+            headers["X-Tool"] = tool
         try:
             resp = client.post(
                 f"{gateway.rstrip('/')}/v1/chat/completions",
@@ -220,7 +231,7 @@ def _chat(prompt: str) -> str:
                     "messages": [{"role": "user", "content": prompt}],
                     "response_format": {"type": "json_object"},
                 },
-                headers={"Authorization": f"Bearer {_workload_token()}"},
+                headers=headers,
             )
             # A revoked agent is refused here; name it rather than let the 403
             # surface as "the model could not be reached" (S29).
@@ -276,6 +287,8 @@ def decide_tool(
     unavailable: dict | None = None,
     fallback: dict | None = None,
     observations: list[dict] | None = None,
+    tenant: str | None = None,
+    tool: str | None = None,
 ) -> dict:
     """Return {"tool", "args", "reason"} — and "more" when another step is needed.
 
@@ -292,7 +305,14 @@ def decide_tool(
     #    gateway and a timeout land here. This is an infrastructure fault, and
     #    nothing below it has been observed — least of all the model's answer.
     try:
-        content = _chat(_prompt(task, tools, unavailable, observations))
+        # Only pass attribution kwargs when present, so existing callers/tests
+        # that stub `_chat(prompt)` keep working.
+        attribution: dict = {}
+        if tenant:
+            attribution["tenant"] = tenant
+        if tool:
+            attribution["tool"] = tool
+        content = _chat(_prompt(task, tools, unavailable, observations), **attribution)
     except AgentRevoked as exc:
         # A decision, not an outage: this agent's identity was revoked (S29).
         audit("llm.fallback", cause="revoked", reason=str(exc)[:200])

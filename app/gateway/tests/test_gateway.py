@@ -392,10 +392,10 @@ def test_an_ok_call_counts_requests_tokens_and_latency(monkeypatch):
 
 def test_a_limited_call_is_counted(monkeypatch):
     class _Refuse:
-        def check(self, caller):
+        def check(self, caller, **_kw):
             return Decision(False, "rate limit reached (1 requests/minute)", retry_after=10)
 
-        def charge(self, caller, tokens):
+        def charge(self, caller, tokens, **_kw):
             pass
 
     _as_caller(monkeypatch)
@@ -449,3 +449,72 @@ def test_the_health_listener_exposes_the_gateway_metrics(monkeypatch):
     assert "agent_platform_gateway_request_seconds_bucket" in text
     # Still not a way into the gateway itself.
     assert client.post("/v1/chat/completions", json={}).status_code == 404
+
+
+# --- per-tenant / per-tool budgets and model routing (S41) --------------------
+
+
+def test_a_tenant_budget_returns_429(monkeypatch):
+    _as_caller(monkeypatch)
+    monkeypatch.setattr(gw, "LIMITER", Limiter(tenant_budgets={"acme": 10}))
+    monkeypatch.setenv("LLM_PROVIDER", "ollama")
+    monkeypatch.setattr(gw.httpx, "post", lambda *a, **k: _Response({"response": "x" * 400}))
+    client = TestClient(app)
+    body = {"messages": [{"role": "user", "content": "a long-ish prompt to spend the budget"}]}
+    assert client.post(
+        "/v1/chat/completions", json=body, headers={"X-Tenant": "acme"}
+    ).status_code == 200
+    denied = client.post("/v1/chat/completions", json=body, headers={"X-Tenant": "acme"})
+    assert denied.status_code == 429
+    assert "tenant acme token budget" in denied.json()["detail"]
+    # Another tenant is still served.
+    assert client.post(
+        "/v1/chat/completions", json=body, headers={"X-Tenant": "globex"}
+    ).status_code == 200
+
+
+def test_a_tool_budget_returns_429(monkeypatch):
+    _as_caller(monkeypatch)
+    monkeypatch.setattr(gw, "LIMITER", Limiter(tool_budgets={"refunds.issue": 10}))
+    monkeypatch.setenv("LLM_PROVIDER", "ollama")
+    monkeypatch.setattr(gw.httpx, "post", lambda *a, **k: _Response({"response": "x" * 400}))
+    client = TestClient(app)
+    body = {"messages": [{"role": "user", "content": "a long-ish prompt to spend the budget"}]}
+    assert client.post(
+        "/v1/chat/completions", json=body, headers={"X-Tool": "refunds.issue"}
+    ).status_code == 200
+    denied = client.post("/v1/chat/completions", json=body, headers={"X-Tool": "refunds.issue"})
+    assert denied.status_code == 429
+    assert "tool refunds.issue token budget" in denied.json()["detail"]
+
+
+def test_llm_routes_selects_a_model_by_tool_then_tenant(monkeypatch):
+    calls: list[dict] = []
+
+    def fake_post(url, json=None, **kwargs):  # noqa: A002
+        calls.append(json)
+        return _Response({"response": "{}"})
+
+    _as_caller(monkeypatch)
+    monkeypatch.setattr(gw, "LIMITER", Limiter())
+    monkeypatch.setattr(gw.httpx, "post", fake_post)
+    monkeypatch.setenv("LLM_PROVIDER", "ollama")
+    monkeypatch.setenv(
+        "LLM_ROUTES",
+        "tenant:acme=acme-model,tool:refunds.issue=refund-model",
+    )
+    client = TestClient(app)
+    body = {"messages": [{"role": "user", "content": "hi"}]}
+    assert client.post(
+        "/v1/chat/completions", json=body,
+        headers={"X-Tenant": "acme", "X-Tool": "refunds.issue"},
+    ).status_code == 200
+    assert calls[-1]["model"] == "refund-model"  # tool beats tenant
+    assert client.post(
+        "/v1/chat/completions", json=body, headers={"X-Tenant": "acme"}
+    ).status_code == 200
+    assert calls[-1]["model"] == "acme-model"
+    assert client.post(
+        "/v1/chat/completions", json=body, headers={"X-Tenant": "globex"}
+    ).status_code == 200
+    assert calls[-1]["model"] == "llama3.2:3b"  # default

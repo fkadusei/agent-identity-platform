@@ -95,9 +95,22 @@ class LiveDeps:
             return {"tool": None, "args": {}, "refused": True, "reason": reason}
         allowed = self.allowed_tools()
         # Tell the model what it may NOT use too, and refuse deterministically if
-        # it asks for one of those (see decide_tool).
+        # it asks for one of those (see decide_tool). The tenant and the tool
+        # path (the last tool called, or "plan") ride along to the gateway for
+        # per-tenant/tool budgets and model routing (S41).
         unavailable = {name: tool for name, tool in TOOLS.items() if name not in allowed}
-        return decide_tool(task, allowed, unavailable, observations=observations)
+        last_tool = next(
+            (str(o.get("tool")) for o in reversed(observations or []) if o.get("tool")),
+            "plan",
+        )
+        return decide_tool(
+            task,
+            allowed,
+            unavailable,
+            observations=observations,
+            tenant=self._tenant,
+            tool=last_tool,
+        )
 
     def call_tool(self, tool: str, args: dict, approval_id: str | None) -> ToolCallResult:
         body = dict(args)

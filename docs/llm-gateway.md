@@ -23,6 +23,9 @@ trivial to bypass.
 | --- | --- | --- |
 | `LLM_RATE_LIMIT_PER_MINUTE` | requests per minute, per caller (burst guard) | 0 (unlimited) |
 | `LLM_TOKEN_BUDGET_PER_DAY` | estimated tokens per day, per caller (cost guard) | 0 (unlimited) |
+| `LLM_TENANT_BUDGETS` | per-tenant daily token budgets: `acme:100000,globex:50000` (S41) | empty |
+| `LLM_TOOL_BUDGETS` | per-tool-path daily token budgets: `refunds.issue:20000` (S41) | empty |
+| `LLM_ROUTES` | model routing by tool then tenant: `tool:refunds.issue=model,tool:…`, `tenant:acme=model` (S41) | empty |
 
 Both are **per caller** and independent: one agent hitting its limit does not
 affect another.
@@ -70,11 +73,16 @@ stale count. Old rows are cleaned up opportunistically.
 
 - **Estimate, not metering.** The token count is approximate; a provider that
   reports `usage` is exact for hosted models, Ollama is estimated.
-- **One budget per caller.** Per-tenant or per-tool budgets would key on more
-  than the SPIFFE ID.
 - **A small over-shoot is possible.** The budget check reads, then the call
   charges; two calls in flight together can slightly exceed the budget. It is a
   spend guard, not an accounting ledger.
+- **Tenant/tool metadata is caller-asserted.** The agent sends `X-Tenant` and
+  `X-Tool` (the last tool in the run, or `plan`) with its proved SVID, so the
+  gateway can key budgets/routes on them; the gateway cannot independently verify
+  the tenant/tool context (same residual as S27). The budget still cannot be
+  bypassed by a caller changing the header to *raise* its own budget — a
+  configured tenant/tool budget is a cap, and the per-caller budget always
+  applies too.
 
 ## Metrics
 
@@ -211,6 +219,31 @@ tool result to that provider (T11). The platform's position (ADR-0013): a cloud
 provider is **opt-in**, and the fine control — "this tenant or tool may only use a
 local model" — belongs in **policy**, because the gateway cannot see which tool
 produced the prompt. It is implemented as S27 (next section).
+
+## Per-tenant/tool budgets and model routing (S41)
+
+The agent attaches two pieces of metadata on its gateway call: `X-Tenant` (the
+user's tenant, from the verified token) and `X-Tool` (the tool path of this model
+call — the last tool in the run, or `plan` on the first call). The gateway uses
+them for two things, both optional and configured by env:
+
+- **Budgets.** `LLM_TENANT_BUDGETS=acme:100000,globex:50000` caps estimated
+  tokens per tenant per day; `LLM_TOOL_BUDGETS=refunds.issue:20000` caps tokens
+  per tool path per day. Both are durable in Postgres (`llm_scope_daily`) when a
+  database is configured, shared across gateway replicas, and charged alongside
+  the per-caller budget (`LLM_TOKEN_BUDGET_PER_DAY`). Exceeding any budget returns
+  `429` with a reason naming the scope — e.g. `tenant acme token budget reached
+  (100000 tokens)`.
+- **Routing.** `LLM_ROUTES=tool:refunds.issue=llama3.2:3b,tenant:acme=llama3.2:1b`
+  picks the model for a request: a `tool:` match wins over a `tenant:` match, and
+  the default (`OLLAMA_MODEL` / `LLM_MODEL`) otherwise. The route change is
+  audited as `llm.routed` (`model_from`/`model_to`); `llm.call` and the provider
+  span name the routed model. Routing selects a **model**, not a
+  provider/egress route: the local-vs-cloud classification (`GET /v1/route`,
+  S27) is unchanged, so a local-only run cannot be routed to a cloud endpoint.
+
+Both are guarded by the same trust model as S27: the caller is the proved agent
+SVID and the headers are attribution for limits/routing, never authorization.
 
 ## Cloud and PII — the policy rule (S27, ADR-0013)
 
