@@ -185,5 +185,11 @@ spec:
       port: {{ $svc.spiffePort }}
       targetPort: {{ $svc.spiffePort }}
     {{- end }}
+    {{- if $svc.healthPort }}
+    # Liveness + read-only Prometheus metrics (S16, S35); never the service API.
+    - name: metrics
+      port: {{ $svc.healthPort }}
+      targetPort: {{ $svc.healthPort }}
+    {{- end }}
 {{- end }}
 {{- end }}

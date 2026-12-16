@@ -13,6 +13,7 @@ when a key is present).
 from __future__ import annotations
 
 import os
+import time
 from urllib.parse import urlparse
 
 import httpx
@@ -23,6 +24,7 @@ from pydantic import BaseModel
 
 from agentnhi import audit
 from app.common.telemetry import instrument_fastapi, setup_telemetry, span
+from app.gateway import metrics as gw_metrics
 from app.gateway.limits import estimate_tokens, limiter_from_env
 from app.gateway.redaction import redact_messages
 
@@ -131,18 +133,18 @@ def route(authorization: str | None = Header(default=None)) -> dict:
 @app.post("/v1/chat/completions")
 def chat(req: ChatRequest, authorization: str | None = Header(default=None)) -> dict:
     caller = caller_id(authorization)
+    provider = os.environ.get("LLM_PROVIDER", "ollama")
 
     # Rate and cost limits, keyed on the proven caller identity.
     decision = LIMITER.check(caller)
     if not decision.allowed:
+        gw_metrics.REQUESTS.labels(provider=provider, result="limited").inc()
         audit("llm.limited", caller=caller, reason=decision.reason)
         raise HTTPException(
             status_code=429,
             detail=decision.reason,
             headers={"Retry-After": str(decision.retry_after)},
         )
-
-    provider = os.environ.get("LLM_PROVIDER", "ollama")
     # Audit metadata only — never the prompt or its contents.
     # The model that will actually run, resolved *before* the audit. The caller
     # usually names none (the agent asks for an answer, not a vendor), so auditing
@@ -152,6 +154,7 @@ def chat(req: ChatRequest, authorization: str | None = Header(default=None)) -> 
     if provider != "ollama" and not model:
         # A hosted provider needs a model named. Fail loudly rather than forward an
         # empty `model` and let the provider return an opaque error (S17).
+        gw_metrics.REQUESTS.labels(provider=provider, result="error").inc()
         raise HTTPException(status_code=500, detail="no model configured: set LLM_MODEL")
     audit("llm.call", provider=provider, model=model, messages=len(req.messages), caller=caller)
 
@@ -169,15 +172,24 @@ def chat(req: ChatRequest, authorization: str | None = Header(default=None)) -> 
         }
         if _wants_json(req):
             payload["format"] = "json"
-        with span("llm.provider_call", provider="ollama", model=payload["model"]):
-            resp = httpx.post(f"{OLLAMA_URL}/api/generate", json=payload, timeout=180)
-        resp.raise_for_status()
+        started = time.perf_counter()
+        try:
+            with span("llm.provider_call", provider="ollama", model=payload["model"]):
+                resp = httpx.post(f"{OLLAMA_URL}/api/generate", json=payload, timeout=180)
+            resp.raise_for_status()
+        except Exception:
+            gw_metrics.REQUESTS.labels(provider=provider, result="error").inc()
+            raise
+        gw_metrics.LATENCY.labels(provider=provider).observe(time.perf_counter() - started)
         body = resp.json()
         # `response` is the answer. `thinking` is reasoning, and when a model ignores
         # the request above the answer still lands there, so take it rather than
         # handing the caller an empty string.
         content = body.get("response") or body.get("thinking", "")
-        LIMITER.charge(caller, estimate_tokens(prompt) + estimate_tokens(content))
+        tokens = estimate_tokens(prompt) + estimate_tokens(content)
+        LIMITER.charge(caller, tokens)
+        gw_metrics.TOKENS.labels(provider=provider).inc(tokens)
+        gw_metrics.REQUESTS.labels(provider=provider, result="ok").inc()
         return {"choices": [{"message": {"role": "assistant", "content": content}}]}
 
     # Hosted, OpenAI-compatible provider. The key lives ONLY here.
@@ -196,6 +208,7 @@ def chat(req: ChatRequest, authorization: str | None = Header(default=None)) -> 
     if _model_route() == "cloud":
         payload["messages"], redacted = redact_messages(payload.get("messages") or [])
         if redacted:
+            gw_metrics.REDACTED.inc(redacted)
             audit("llm.redacted", caller=caller, messages=redacted)
     # The key is optional: a keyless provider (the in-cluster stub, a local
     # vLLM/LiteLLM) needs no Authorization. Sending `Bearer ` with an empty key is
@@ -205,17 +218,26 @@ def chat(req: ChatRequest, authorization: str | None = Header(default=None)) -> 
     api_key = os.environ.get("LLM_API_KEY", "")
     if api_key:
         headers["Authorization"] = f"Bearer {api_key}"
-    resp = httpx.post(
-        f"{base}/chat/completions",
-        headers=headers,
-        json=payload,
-        timeout=60,
-    )
-    resp.raise_for_status()
+    started = time.perf_counter()
+    try:
+        resp = httpx.post(
+            f"{base}/chat/completions",
+            headers=headers,
+            json=payload,
+            timeout=60,
+        )
+        resp.raise_for_status()
+    except Exception:
+        gw_metrics.REQUESTS.labels(provider=provider, result="error").inc()
+        raise
+    gw_metrics.LATENCY.labels(provider=provider).observe(time.perf_counter() - started)
     body = resp.json()
     # Providers report usage; fall back to an estimate if they do not.
     usage = (body.get("usage") or {}).get("total_tokens")
     if usage is None:
         usage = sum(estimate_tokens(str(m.get("content", ""))) for m in req.messages)
-    LIMITER.charge(caller, int(usage))
+    tokens = int(usage)
+    LIMITER.charge(caller, tokens)
+    gw_metrics.TOKENS.labels(provider=provider).inc(tokens)
+    gw_metrics.REQUESTS.labels(provider=provider, result="ok").inc()
     return body

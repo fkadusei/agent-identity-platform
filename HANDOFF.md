@@ -28,9 +28,9 @@
   that names the revocation), **S31** polished the docs search, **S32** moved the
   signing keys to P-384 / ES384 (CNSA 1.0 level; ADR-0016), **S27** made the
   PII-to-cloud model rule policy (ADR-0013), **S33** redacts secrets and PII in
-  the gateway before a cloud model sees a prompt (T8), and **S34** adds Alertmanager
-  plus crash-loop and SPIRE alerts (kube-state-metrics). Done: **S1–S29, S31–S34**;
-  reserved: **S30**.
+  the gateway before a cloud model sees a prompt (T8), **S34** adds Alertmanager
+  plus crash-loop and SPIRE alerts (kube-state-metrics), and **S35** exposes and
+  scrapes the gateway's own metrics. Done: **S1–S29, S31–S35**; reserved: **S30**.
 - **Repo:** `github.com/fkadusei/agent-identity-platform` — **public**, MIT.
 - **Last updated:** 2026-12-16
 
@@ -86,7 +86,7 @@ Then open **https://localhost:8443**. Demo users:
 ## Test everything
 
 ```sh
-.venv/bin/python -m pytest -q          # app: 302 passed (23 Postgres tests skip)
+.venv/bin/python -m pytest -q          # app: 306 passed (23 Postgres tests skip)
 sdk/.venv/bin/python -m pytest sdk -q  # SDK: 36 passed (quiet config: no summary line,
                                        #   so check the exit code or count the dots)
 docker run --rm -v "$PWD":/w -w /w openpolicyagent/opa:1.9.0 test policy/   # policy: 64 passed
@@ -220,6 +220,10 @@ is done (S1–S29, S31–S32)**. One loose end:
 `PodCrashLooping`, `SpireServerDown` and `SpireAgentNotReady` (kube-state-metrics,
 restricted collectors). Verified on kind by tripping `PodCrashLooping` with a
 throwaway crash-looping pod and seeing it in Alertmanager.
+
+**S35 is closed** — the gateway exposes `agent_platform_gateway_*` counters on its
+plaintext health listener (`/metrics` on 8081, plus `/healthz` only) and Prometheus
+scrapes it per pod (kind) / via the `metrics` Service port (Helm).
 
 **S27 is closed** — the PII-to-cloud policy rule: a run that has read PII (or a
 local-only tenant/tool) may not use a cloud model; the gateway reports local vs

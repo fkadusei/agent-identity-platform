@@ -198,8 +198,9 @@ services:
     autoscale: true
     port: 8443
     # Its only listener is mTLS, and a kubelet probe has no SVID to present, so
-    # liveness is served in the clear on its own port — `/healthz` and nothing
-    # else (S16). Without it a hung gateway still answers a socket check.
+    # the plaintext port serves `/healthz` and the read-only `/metrics` scrape
+    # endpoint, and nothing else (S16, S35). Without it a hung gateway would
+    # still answer a socket check.
     healthPort: 8081
     spiffe: true
     env:

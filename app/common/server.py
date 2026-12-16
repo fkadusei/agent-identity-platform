@@ -32,7 +32,8 @@ from datetime import timezone
 from pathlib import Path
 
 import uvicorn
-from fastapi import FastAPI
+from fastapi import FastAPI, Response
+from prometheus_client import CONTENT_TYPE_LATEST, generate_latest
 
 from agentnhi import audit
 from agentnhi.identity import write_mtls_files
@@ -106,7 +107,7 @@ def server_ssl_context(cert_file: str, key_file: str, bundle: str) -> ssl.SSLCon
 
 
 def health_app() -> FastAPI:
-    """The smallest possible app: liveness, and nothing else.
+    """The plaintext listener: liveness and read-only metrics, and nothing else.
 
     A service whose only listener is mTLS cannot be checked by a kubelet probe,
     which has no SVID to present — so its probe can only ask "is the socket open?",
@@ -114,15 +115,20 @@ def health_app() -> FastAPI:
     connection. A restart policy does not help either: it restarts a process that
     *exits*, and a hang never exits.
 
-    Hence one plaintext route. It is deliberately not the service's own app on a
-    second port: for the gateway that would expose the model endpoint to anything
-    that can reach the pod (S16).
+    Hence one plaintext app with only two routes: `/healthz` and `/metrics` (the
+    Prometheus scrape endpoint, read-only counters). It is deliberately not the
+    service's own app on a second port: for the gateway that would expose the
+    model endpoint to anything that can reach the pod (S16).
     """
     app = FastAPI(title="liveness")
 
     @app.get("/healthz")
     def healthz() -> dict:
         return {"ok": True}
+
+    @app.get("/metrics")
+    def metrics() -> Response:
+        return Response(generate_latest(), media_type=CONTENT_TYPE_LATEST)
 
     return app
 
@@ -148,9 +154,10 @@ def run(
     rather than being admitted through this one (S7). In production that listener
     is fronted by an ingress that terminates TLS; `docs/tls.md` names the boundary.
 
-    `health_port` serves `/healthz` and nothing else, for the kubelet. It is
-    started only once the SVID is loaded, so answering it means the TLS listener is
-    about to be — a process that cannot fetch its identity never becomes healthy.
+    `health_port` serves `/healthz` and `/metrics`, for the kubelet and Prometheus.
+    It is started only once the SVID is loaded, so answering it means the TLS
+    listener is about to be — a process that cannot fetch its identity never
+    becomes healthy.
     """
     socket = os.environ.get("SPIFFE_SOCKET", "unix:///run/spire/sockets/agent.sock")
     bundle = os.environ.get("SPIFFE_BUNDLE", "/run/spire/bundle/bundle.crt")

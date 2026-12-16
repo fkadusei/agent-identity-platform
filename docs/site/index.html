@@ -1451,7 +1451,7 @@ tenant.                                            A second tenant's data is unr
     Every container carries a <b>liveness</b> probe, not just a readiness one — because a
     readiness probe is a signal, and only liveness restarts a process. That distinction cost
     this project a day and a half of a broken bring-up (<a href="#built">§18</a>), and it is
-    why the gateway serves a health-only plaintext listener: an mTLS-only service cannot be
+    why the gateway serves a plaintext listener with only `/healthz` and `/metrics`: an mTLS-only service cannot be
     probed by a kubelet, which has no SVID to present.
   </p>
 
@@ -1560,7 +1560,7 @@ helm lint deploy/helm/agent-platform</pre></div>
     — about a minute of silence for a stateless service, two minutes for Postgres, where a
     restart is the most expensive thing Kubernetes can do to it. The gateway also needed
     <i>code</i>, not a probe: its only listener is mTLS, and a kubelet has no SVID, so it
-    serves <code>/healthz</code> and nothing else on a plaintext port.
+    serves <code>/healthz</code> and the read-only <code>/metrics</code> scrape endpoint on a plaintext port.
   </p>
   <p class="muted">
     <b>And the verification taught its own lesson.</b> The first attempt reported "not
@@ -1770,7 +1770,7 @@ thinking: '{"tool": "refunds.quote", "args": {} }'   ← correct, and ignored</p
       <tr><td>api</td><td class="mono">8080 · 8443</td><td>8080 is the listener for the browser and tooling; 8443 is the SPIFFE listener</td></tr>
       <tr><td>tools</td><td class="mono">8000 · 8443</td><td>The tool server: 8000 for verification clients, 8443 for the agent</td></tr>
       <tr><td>agent</td><td class="mono">8081 · 8443</td><td>8443 is SPIFFE; 8081 carries the user→agent path</td></tr>
-      <tr><td>gateway</td><td class="mono">8443 · 8081</td><td>8443 is SPIFFE <b>only</b>; 8081 serves <code>/healthz</code> and nothing else, for the kubelet</td></tr>
+      <tr><td>gateway</td><td class="mono">8443 · 8081</td><td>8443 is SPIFFE <b>only</b>; 8081 serves <code>/healthz</code> and <code>/metrics</code>, for the kubelet and Prometheus</td></tr>
       <tr><td>sandbox</td><td class="mono">8090</td><td>The simulated vendor system, with its own state on a volume</td></tr>
       <tr><td>keycloak</td><td class="mono">8080 · 9000</td><td>9000 is the management port the health probes use</td></tr>
       <tr><td>opa</td><td class="mono">8181</td><td>Policy decisions and its own health</td></tr>
@@ -1878,6 +1878,7 @@ thinking: '{"tool": "refunds.quote", "args": {} }'   ← correct, and ignored</p
       <tr><td>S32</td><td>Signing keys at P-384 / ES384: SPIRE, Keycloak, the verifiers and the tests</td></tr>
       <tr><td>S33</td><td>Gateway egress redaction: tokens and personal data masked before a cloud model sees a prompt</td></tr>
       <tr><td>S34</td><td>Alertmanager and the crash-loop / SPIRE alerts: polling object state so a stale SPIRE agent is heard</td></tr>
+      <tr><td>S35</td><td>Gateway metrics and scrape: requests, tokens, provider latency and redactions on a Prometheus target</td></tr>
     </tbody>
   </table>
 

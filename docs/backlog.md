@@ -1207,6 +1207,38 @@ not infrastructure. The live eval stays deliberately out of CI (S5).
   destination configured); Alertmanager data is an `emptyDir` (silences reset on
   restart); the Helm chart's rules copy must stay in step with the kind manifests.
 
+## S35 — Gateway metrics and scrape — **done**
+
+- **What:** expose the gateway's own Prometheus metrics (requests by outcome,
+  tokens, provider latency, redacted messages) and scrape them.
+- **Why:** the API's `/metrics` covers platform counters from the audit stream,
+  but the model gateway — the only egress and the cost centre — was invisible:
+  how many requests were limited, what latency the provider adds, how much it
+  spent, whether prompts were redacted.
+- **Built:**
+  - `app/gateway/metrics.py` — `agent_platform_gateway_requests_total{provider,result}`
+    (`ok`/`limited`/`error`), `_tokens_total{provider}`,
+    `_request_seconds{provider}` histogram, `_redacted_messages_total`. Bounded
+    labels; no caller ID, prompt or identity content.
+  - `app/gateway/app.py` — counts limiter refusals, missing-model errors, provider
+    failures and successes; times provider calls; charges token counts; counts
+    redacted messages.
+  - `app/common/server.py` — the plaintext health listener now serves `/healthz`
+    and read-only `/metrics` (and nothing else; not the service's own routes),
+    still started only after the SVID is loaded. Other services with a health
+    port get the same scrape endpoint.
+  - Prometheus kind job `gateway` scrapes pods on `:8081` per pod (k8s pod SD like
+    the api); Helm scrapes `gateway:8081` via a `metrics` Service port; gateway
+    `healthPort` comment/docs updated (S16's "nothing else" becomes "health and
+    read-only metrics").
+- **Verified by:** gateway tests (ok/limited/error counters, token count, latency
+  histogram, redaction count, health listener exposes metrics and still 404s the
+  model endpoint); app **306 passed / 23 skipped**, OPA **64/64**, SDK **36**;
+  semgrep clean; live kind scrape checked after rollout.
+- **Residual, named:** counters are per replica (Prometheus sums them; no
+  aggregation inside the gateway); the histogram is process-local and resets on
+  restart (expected for a Prometheus histogram).
+
 ## Not slices (documented limits)
 
 - **There is exactly one agent, by construction.** One workload, one SPIFFE ID

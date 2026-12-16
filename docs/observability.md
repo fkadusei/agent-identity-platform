@@ -69,10 +69,25 @@ forwards its audit events to the API, one instrumentation point covers policy
 decisions and admin actions across the whole platform — so the dashboard and the
 audit log cannot drift apart.
 
+The **gateway** exposes its own process counters at `/metrics` on its plaintext
+health listener (`8081`; started after its SVID is loaded, with `/healthz` — never
+the model endpoint):
+
+| Metric | Meaning |
+| --- | --- |
+| `agent_platform_gateway_requests_total{provider,result}` | chat requests by outcome (`ok`, `limited`, `error`) |
+| `agent_platform_gateway_tokens_total{provider}` | tokens charged (provider usage or the estimate) |
+| `agent_platform_gateway_request_seconds{provider}` | provider call latency histogram |
+| `agent_platform_gateway_redacted_messages_total` | messages redacted before cloud egress (S33) |
+
+Labels are bounded (no caller SPIFFE ID — per-caller counters live in Postgres).
+The health listener is scrapeable in the clear because Prometheus has no SVID for
+the gateway's SPIFFE listener; it exposes only health and metrics.
+
 **Prometheus** (`deploy/kind/manifests/observability/prometheus.yaml`) scrapes the
-API **per pod** — its counters are per-process, so scraping through the Service
-would round-robin between replicas and make `rate()` meaningless — plus the OTel
-collector and OPA. The approval backlog is read from the store at scrape time
+API and the **gateway** **per pod** — their counters are per-process, so scraping
+through the Service would round-robin between replicas and make `rate()` meaningless
+— plus the OTel collector, OPA, kube-state-metrics and Alertmanager. The approval backlog is read from the store at scrape time
 rather than accumulated in-process, so every replica reports the same queue
 ([`autoscaling.md`](autoscaling.md) explains why that mattered). **Grafana**
 (`.../grafana.yaml`) is provisioned with the Prometheus datasource and a
