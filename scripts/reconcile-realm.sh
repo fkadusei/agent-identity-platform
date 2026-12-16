@@ -20,4 +20,4 @@ TEMPLATE=deploy/kind/manifests/keycloak/realm.json.tmpl
 RENDERED=$(mktemp)
 trap 'rm -f "$RENDERED"' EXIT
 python3 scripts/render.py "$TEMPLATE" > "$RENDERED"
-kubectl -n agent-platform exec -i deploy/api -- python -m app.api.realm_reconcile < "$RENDERED"
+kubectl -n agent-platform exec -i -c api deploy/api -- python -m app.api.realm_reconcile < "$RENDERED"

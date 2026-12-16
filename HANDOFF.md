@@ -37,8 +37,9 @@
   reviewers by webhook), and **S39** seals audit records into a per-tenant hash
   chain with verify + export), and **S40** adds policy shadow / dry-run mode.
   **S41** adds gateway per-tenant/tool budgets and model routing, and **S42**
-  reconciles the Keycloak realm's clients/mappers without deleting the realm.
-  Done: **S1–S29, S31–S42**; reserved: **S30**.
+  reconciles the Keycloak realm's clients/mappers without deleting the realm,
+  and **S43** makes the SPIRE agent self-heal (SVID-chain probe + wiping
+  entrypoint). Done: **S1–S29, S31–S43**; reserved: **S30**.
 - **Repo:** `github.com/fkadusei/agent-identity-platform` — **public**, MIT.
 - **Last updated:** 2026-12-16
 
@@ -98,6 +99,7 @@ Then open **https://localhost:8443**. Demo users:
 sdk/.venv/bin/python -m pytest sdk -q  # SDK: 46 passed (quiet config: no summary line,
                                        #   so check the exit code or count the dots)
 docker run --rm -v "$PWD":/w -w /w openpolicyagent/opa:1.9.0 test policy/   # policy: 74 passed
+(cd docker/spire-agent-tools && go test ./...)   # S43 agent entrypoint + probe tests
 python3 scripts/check-docs-pages.py    # the pages: nav, links, and every quoted line
 ```
 
@@ -177,7 +179,13 @@ local/cloud route is unchanged.
 (run by `setup.sh` step 9b) reconcile clients, protocol mappers and client
 secrets from the rendered realm template into an existing realm, idempotently;
 verified live on the cluster (created the missing `agent-specialist` client,
-second run no-op). Realm roles and key providers still need a re-import.md`).
+second run no-op). Realm roles and key providers still need a re-import.
+
+**S43 is closed** — the SPIRE agent image carries `agent-entrypoint` (clears the
+emptyDir data dir + stale socket on every container start, then starts the agent)
+and `agent-probe` (liveness/readiness: cached SVID present, not expiring within
+1m, chains to the current bundle), replacing `spire-agent healthcheck`;
+`scripts/reconcile-realm.sh` now targets `-c api`.md`).
 
 **Phase 3 — deploy and adoption.**
 - **Helm chart** (`deploy/helm/agent-platform`) — values-driven, ingress/TLS.

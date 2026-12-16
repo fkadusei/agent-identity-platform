@@ -294,6 +294,26 @@ Every decision from then on reports the new revision (in the decision, the audit
 event, the trace span and OPA's decision logs). **Roll back** by re-applying the
 previous revision's bundle and restarting OPA.
 
+### SPIRE agent self-healing (S43)
+
+A SPIRE agent caches its own SVID in `/run/spire/data/agent-data.json` (an
+emptyDir). After a server CA rotation that cache can be stale, and
+`spire-agent healthcheck` still reports healthy because the socket is being
+served — that was the 2026-11-19 outage, which needed a manual pod delete
+(`repair-spire.sh`). Since S43 the agent image has two small binaries:
+
+- `agent-probe` is the **liveness and readiness probe**: it checks the Workload
+  API socket exists, the cached agent SVID is present and not expiring within a
+  minute, and it chains to the current `/run/spire/bundle/bundle.crt`. A failure
+  marks the pod not-ready and (after three failures) restarts the container.
+- `agent-entrypoint` runs as PID 1: on every container start it clears the data
+  directory and any stale socket, then starts `spire-agent` (forwarding signals), so a restart
+  re-attests from scratch instead of reusing the stale state.
+
+`SpireAgentNotReady` and `PodCrashLooping` alerts (S34) watch the same thing
+from outside. `repair-spire.sh` is still there for the app tier and for forcing
+a fresh agent pod.
+
 ### Verify and export the audit trail (S39)
 
 Every audit record is sealed into a per-tenant **hash chain**: `seq` (1, 2, …),
@@ -487,7 +507,7 @@ about it before a user does.
 
 | Symptom | Likely cause | Fix |
 | --- | --- | --- |
-| The app tier is in `CrashLoopBackOff` and the logs say `SPIFFE socket ... does not exist` | the SPIRE agent's state is stale after a CA rotation, so no workload can fetch an SVID | `./scripts/repair-spire.sh` |
+| The app tier is in `CrashLoopBackOff` and the logs say `SPIFFE socket ... does not exist` | the SPIRE agent's cached SVID is stale after a CA rotation (since S43 the agent probe detects this and restarts the container with a wiped data dir, so it should self-heal) | wait for the `spire-agent` pod to become ready; if it does not, `./scripts/repair-spire.sh` |
 | Login returns `502 login failed` | the realm's client secret and `.env` have drifted — a rotated secret has not reached the realm | `./scripts/reconcile-realm.sh` (updates the client secret from the template); if that fails, delete the realm or the `keycloak` database and re-run `setup.sh` |
 | `invalid token: Not enough segments` | client sent a malformed/absent token | re-login; check the UI is current (rebuild the API image) |
 | `Failed to fetch` in the browser | the edge is unreachable — the cluster is stopped, or the ingress controller is down | `./start.sh` (the edge is a fixed host port to the **ingress**, not the API, so there is no forward to restart). In dev, `npm run dev` proxies to `localhost:8080`, so port-forward the api yourself: `kubectl -n agent-platform port-forward svc/api 8080:8080 &` |

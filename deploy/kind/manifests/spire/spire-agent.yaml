@@ -116,7 +116,8 @@ spec:
         - name: spire-agent
           # Custom image = stock SPIRE agent with the JWT-SVID cache disabled
           # (see docker/spire-agent.Dockerfile): a cached SVID reuses its jti,
-          # and Keycloak rejects reuse of a client assertion.
+          # and Keycloak rejects reuse of a client assertion. It also carries the
+          # self-healing entrypoint and SVID probe (S43).
           image: agent-platform/spire-agent-nocache:demo
           imagePullPolicy: IfNotPresent
           args: ["-config", "/run/spire/config/agent.conf"]
@@ -139,18 +140,25 @@ spec:
             - name: spire-agent-token
               mountPath: /var/run/secrets/tokens
               readOnly: true
+          # S43: the probe verifies the cached agent SVID against the current
+          # trust bundle and the clock — `healthcheck` alone called a stale SVID
+          # healthy (the 2026-11-19 outage). A failure restarts the container;
+          # agent-entrypoint clears the data dir first, so it re-attests cleanly.
           livenessProbe:
             exec:
-              command: ["/opt/spire/bin/spire-agent", "healthcheck", "-socketPath", "/run/spire/sockets/agent.sock"]
-            initialDelaySeconds: 15
-            periodSeconds: 30
+              command: ["/opt/spire/bin/agent-probe"]
+            initialDelaySeconds: 20
+            periodSeconds: 15
+            timeoutSeconds: 5
+            failureThreshold: 3
           # Readiness tells a broken-but-running agent apart from a healthy one,
           # so `kubectl get pods` and the alerting see it before workloads do.
           readinessProbe:
             exec:
-              command: ["/opt/spire/bin/spire-agent", "healthcheck", "-socketPath", "/run/spire/sockets/agent.sock"]
+              command: ["/opt/spire/bin/agent-probe"]
             initialDelaySeconds: 5
             periodSeconds: 10
+            timeoutSeconds: 5
             failureThreshold: 3
       volumes:
         - name: spire-config
