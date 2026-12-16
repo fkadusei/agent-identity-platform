@@ -29,8 +29,10 @@
   signing keys to P-384 / ES384 (CNSA 1.0 level; ADR-0016), **S27** made the
   PII-to-cloud model rule policy (ADR-0013), **S33** redacts secrets and PII in
   the gateway before a cloud model sees a prompt (T8), **S34** adds Alertmanager
-  plus crash-loop and SPIRE alerts (kube-state-metrics), and **S35** exposes and
-  scrapes the gateway's own metrics. Done: **S1–S29, S31–S35**; reserved: **S30**.
+  plus crash-loop and SPIRE alerts (kube-state-metrics), **S35** exposes and
+  scrapes the gateway's own metrics, and **S36** records the leaf-key limit
+  (X.509-SVID leaf keys stay EC P-256 until SPIRE supports P-384 leaves). Done:
+  **S1–S29, S31–S36**; reserved: **S30**.
 - **Repo:** `github.com/fkadusei/agent-identity-platform` — **public**, MIT.
 - **Last updated:** 2026-12-16
 
@@ -224,6 +226,11 @@ throwaway crash-looping pod and seeing it in Alertmanager.
 **S35 is closed** — the gateway exposes `agent_platform_gateway_*` counters on its
 plaintext health listener (`/metrics` on 8081, plus `/healthz` only) and Prometheus
 scrapes it per pod (kind) / via the `metrics` Service port (Helm).
+
+**S36 is closed** — ADR-0016 and `docs/tls.md` name the leaf-key limit: CA/JWT/
+realm signing keys are P-384 / ES384, but SPIRE 1.12.4's
+`workload_x509_svid_key_type` only allows `rsa-2048` or `ec-p256`, so X.509-SVID
+leaf keys stay EC P-256 until SPIRE adds a P-384 leaf type.
 
 **S27 is closed** — the PII-to-cloud policy rule: a run that has read PII (or a
 local-only tenant/tool) may not use a cloud model; the gateway reports local vs

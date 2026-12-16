@@ -9,10 +9,15 @@ Two layers, and the boundary between them is deliberate (ADR-0012):
 
 **Key strength.** The signing keys are **P-384 / ES384**: SPIRE's CA and JWT
 signer (`ca_key_type` / `jwt_key_type = ec-p384`), Keycloak's realm key (ES384),
-and the verifiers accept ES384 only. The X.509-SVID leaf keys are the agent's; the
-CA and the JWT signer are P-384. This is the **CNSA 1.0 level** (RFC 9151), **not**
-post-quantum — CNSA 2.0 has no elliptic-curve algorithms (it is ML-DSA-87). See
-[ADR-0016](decisions/ADR-0016-key-sizes-p384.md).
+and the verifiers accept ES384 only. This is the **CNSA 1.0 level** (RFC 9151),
+**not** post-quantum — CNSA 2.0 has no elliptic-curve algorithms (it is ML-DSA-87).
+See [ADR-0016](decisions/ADR-0016-key-sizes-p384.md).
+
+**Known limit — X.509-SVID leaf keys are still EC P-256.** The **CA** that signs
+each X.509-SVID and the JWT signer are P-384, but SPIRE 1.12.4's agent only accepts
+`rsa-2048` or `ec-p256` for `workload_x509_svid_key_type`, so the per-workload leaf
+keys are P-256. Moving them is a SPIRE-release + agent-config change once a P-384
+leaf type exists; recorded in ADR-0016 (S36).
 
 Both are required. Our SPIFFE port **skips the mesh proxy** in both directions
 (`config.linkerd.io/skip-inbound-ports` / `skip-outbound-ports: "8443"`), because a
