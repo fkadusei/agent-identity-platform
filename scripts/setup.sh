@@ -365,6 +365,10 @@ ensure_entry() { # ensure_entry <service-account> <spiffe-id>
 
 ensure_entry agent "$SPIFFE_ID"
 ensure_entry gateway "spiffe://acme.com/ns/agent-platform/sa/gateway"
+# The delegated agent identity (S37, ADR-0017). A specialist pod with this
+# service account can get an SVID, authenticate as its own Keycloak client, and
+# call read-only tools; policy scopes the identity.
+ensure_entry agent-specialist "spiffe://acme.com/ns/agent-platform/sa/agent-specialist"
 # api and tools carry SVIDs too (S7): they are called by the agent, and that hop
 # is proved at the transport rather than trusted from the mesh.
 ensure_entry api "spiffe://acme.com/ns/agent-platform/sa/api"

@@ -27,6 +27,7 @@ SPIRE_JWKS_URL = os.environ.get(
 # The demo's workload identities. `acme.com` is a documentation value, like the
 # one the policy file trusts; a real deployment reads these from its registration.
 AGENT = "spiffe://acme.com/ns/agent-platform/sa/agent"
+AGENT_SPECIALIST = "spiffe://acme.com/ns/agent-platform/sa/agent-specialist"
 API = "spiffe://acme.com/ns/agent-platform/sa/api"
 TOOLS = "spiffe://acme.com/ns/agent-platform/sa/tools"
 GATEWAY = "spiffe://acme.com/ns/agent-platform/sa/gateway"

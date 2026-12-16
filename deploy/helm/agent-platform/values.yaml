@@ -138,6 +138,10 @@ services:
         value: mcp-tools
       - name: TRUSTED_WORKLOAD
         value: spiffe://acme.com/ns/agent-platform/sa/agent
+      - name: TRUSTED_WORKLOADS
+        value: spiffe://acme.com/ns/agent-platform/sa/agent-specialist
+      - name: ALLOWED_WORKLOADS
+        value: spiffe://acme.com/ns/agent-platform/sa/agent, spiffe://acme.com/ns/agent-platform/sa/agent-specialist
       - name: OPA_URL
         value: http://opa:8181
       # Machine hops: SPIFFE, with the tools naming themselves (S7).

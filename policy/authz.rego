@@ -9,6 +9,8 @@ import rego.v1
 #
 # Input contract:
 #   input.agent   the acting workload's SPIFFE ID (from the token's azp)
+#   input.actors  optional RFC 8693 actor chain, current actor first (S37); every
+#                 actor must be a trusted agent
 #   input.user    the human the action is for
 #   input.roles   the human's roles, e.g. ["support_rep"]
 #   input.tenant  the human's tenant
@@ -22,7 +24,22 @@ import rego.v1
 # Tested by policy/tests/authz_test.rego (runs in CI).
 # =============================================================================
 
-trusted_agent := "spiffe://acme.com/ns/agent-platform/sa/agent"
+# The workloads policy trusts to act for a user. The primary agent does the
+# user's work; a **delegated agent** (the specialist) is a second SPIFFE identity
+# the primary may delegate a subtask to — trusted, but scoped to read-only tools
+# (S37, ADR-0017). A plain agent may still be the caller; a forged or unknown
+# workload is not trusted.
+primary_agent := "spiffe://acme.com/ns/agent-platform/sa/agent"
+delegated_agent := "spiffe://acme.com/ns/agent-platform/sa/agent-specialist"
+trusted_agents := {primary_agent, delegated_agent}
+
+# Per-agent tool scope. An agent not listed here has no extra restriction beyond
+# its roles; a listed agent may only call tools in its set. `globex`'s
+# support_rep may not issue refunds — the delegated specialist may not either
+# because it cannot call refunds at all.
+delegated_agent_tools := {
+  delegated_agent: {"crm.customer.read", "crm.orders.list", "tickets.read"},
+}
 
 # ---------------------------------------------------------------------------
 # WHO MAY CALL WHAT — the review surface, in two layers.
@@ -131,7 +148,26 @@ default catalogue := []
 # ---------------------------------------------------------------------------
 # Predicates
 # ---------------------------------------------------------------------------
-is_trusted if input.agent == trusted_agent
+is_trusted if input.agent in trusted_agents
+
+is_delegated_agent if {
+  some agent, _ in delegated_agent_tools
+  input.agent == agent
+}
+
+# A delegated agent is held to its scope; every other agent passes this check and
+# is still bound by role -> tool policy below.
+agent_scope_allows(tool) if not is_delegated_agent
+
+agent_scope_allows(tool) if {
+  is_delegated_agent
+  tool in delegated_agent_tools[input.agent]
+}
+
+has_untrusted_actor if {
+  some actor in input.actors
+  not actor in trusted_agents
+}
 
 # A tenant must be a non-empty string. A JSON null is *defined* in Rego, so a bare
 # `input.tenant` guard would let it through — Python clients send `None` as null.
@@ -185,6 +221,19 @@ deny if {
   has_tenant
   count(catalogue) > 0
   not input.tool in catalogue
+}
+
+deny if {
+  is_trusted
+  has_tenant
+  is_delegated_agent
+  not agent_scope_allows(input.tool)
+}
+
+deny if {
+  is_trusted
+  has_tenant
+  has_untrusted_actor
 }
 
 deny if {
@@ -283,6 +332,19 @@ decision := "allow" if {
 reason := "denied: untrusted workload identity" if not is_trusted
 
 else := "denied: caller has no tenant (unscoped identity)" if not has_tenant
+
+else := "denied: delegation chain includes an untrusted agent" if {
+  is_trusted
+  has_tenant
+  has_untrusted_actor
+}
+
+else := sprintf("denied: delegated agent may not call %v", [input.tool]) if {
+  is_trusted
+  has_tenant
+  is_delegated_agent
+  not agent_scope_allows(input.tool)
+}
 
 else := sprintf("denied: %v is not a known tool", [input.tool]) if {
   count(catalogue) > 0

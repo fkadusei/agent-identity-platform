@@ -75,6 +75,29 @@ It is deterministic — it logs in as each user, exchanges the token through the
 agent's own identity, and calls every tool at the tool server, which is where the
 decision is made.
 
+## Delegated agents (S37)
+
+The platform trusts **two** agent identities. The primary agent
+(`.../sa/agent`) does the user's work; a delegated specialist
+(`.../sa/agent-specialist`) is a second SPIFFE identity the primary may hand a
+subtask to. Both are registered in SPIRE and Keycloak (same `client-jwt` +
+token-exchange setup, no secret), and the specialist is **scoped read-only** in
+`policy/authz.rego`:
+
+| agent | may call |
+| --- | --- |
+| `…/sa/agent` | everything the user's role may call (unchanged) |
+| `…/sa/agent-specialist` | `crm.customer.read`, `crm.orders.list`, `tickets.read` only |
+
+A delegated call still passes the user's role/tenant rules and approvals on top;
+the scope only narrows. The delegation is recorded as an RFC 8693 **actor
+chain**: the SDK parses nested `act` claims into `Delegation.actors` (current
+actor first, then delegators), `TokenExchanger.exchange` can send an
+`actor_token`, and policy denies the call if any actor in `input.actors` is not a
+trusted agent. The tools server sends `actors` with the policy request and
+accepts both agent identities as callers (`TRUSTED_WORKLOADS` /
+`ALLOWED_WORKLOADS`). See [ADR-0017](decisions/ADR-0017-multi-agent-delegation.md).
+
 ## Where it is enforced
 
 ```

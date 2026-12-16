@@ -4,6 +4,7 @@ package agentnhi.authz
 import rego.v1
 
 AGENT := "spiffe://acme.com/ns/agent-platform/sa/agent"
+SPECIALIST := "spiffe://acme.com/ns/agent-platform/sa/agent-specialist"
 ROGUE := "spiffe://acme.com/ns/agent-platform/sa/rogue"
 
 base := {
@@ -370,4 +371,65 @@ test_an_empty_tenant_is_denied if {
 
 test_an_empty_tenant_is_offered_nothing if {
   tools_for_roles == set() with input as object.union(base, {"tenant": ""})
+}
+
+
+# --- multi-agent delegation (S37, ADR-0017) ----------------------------------
+# A second trusted agent identity, scoped to read-only tools, and the RFC 8693
+# actor chain carried beside the token's azp.
+specialist := object.union(base, {"agent": SPECIALIST})
+
+test_a_delegated_agent_may_call_a_read_tool if {
+  decision == "allow" with input as specialist
+}
+
+test_a_delegated_agent_may_not_issue_a_refund if {
+  decision == "deny" with input as object.union(specialist, {
+    "tool": "refunds.issue",
+    "amount": 25,
+  })
+}
+
+test_a_delegated_agent_refusal_is_named if {
+  contains(reason, "delegated agent") with input as object.union(specialist, {
+    "tool": "refunds.issue",
+    "amount": 25,
+  })
+}
+
+test_a_delegated_agent_may_not_read_pii if {
+  decision == "deny" with input as object.union(specialist, {
+    "tool": "privacy.pii.read",
+    "roles": ["support_rep", "privacy"],
+  })
+}
+
+test_a_delegation_chain_of_trusted_agents_is_allowed if {
+  decision == "allow" with input as object.union(specialist, {
+    "actors": [SPECIALIST, AGENT],
+  })
+}
+
+test_a_delegation_chain_with_an_untrusted_actor_is_denied if {
+  decision == "deny" with input as object.union(specialist, {
+    "actors": [SPECIALIST, ROGUE],
+  })
+}
+
+test_an_untrusted_delegation_chain_is_named if {
+  contains(reason, "delegation chain") with input as object.union(specialist, {
+    "actors": [SPECIALIST, ROGUE],
+  })
+}
+
+test_the_primary_agent_is_still_allowed if {
+  decision == "allow" with input as object.union(base, {"actors": [AGENT]})
+}
+
+test_the_primary_agent_may_still_call_a_refund if {
+  decision == "allow" with input as object.union(refund(25), {"actors": [AGENT]})
+}
+
+test_the_rogue_agent_cannot_join_a_chain if {
+  decision == "deny" with input as object.union(base, {"actors": [AGENT, ROGUE]})
 }

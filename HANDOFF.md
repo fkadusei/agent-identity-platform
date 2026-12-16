@@ -31,8 +31,9 @@
   the gateway before a cloud model sees a prompt (T8), **S34** adds Alertmanager
   plus crash-loop and SPIRE alerts (kube-state-metrics), **S35** exposes and
   scrapes the gateway's own metrics, and **S36** records the leaf-key limit
-  (X.509-SVID leaf keys stay EC P-256 until SPIRE supports P-384 leaves). Done:
-  **S1–S29, S31–S36**; reserved: **S30**.
+  (X.509-SVID leaf keys stay EC P-256 until SPIRE supports P-384 leaves), and
+  **S37** adds multi-agent delegation (a read-only specialist identity, policy
+  scope, RFC 8693 actor chain). Done: **S1–S29, S31–S37**; reserved: **S30**.
 - **Repo:** `github.com/fkadusei/agent-identity-platform` — **public**, MIT.
 - **Last updated:** 2026-12-16
 
@@ -88,10 +89,10 @@ Then open **https://localhost:8443**. Demo users:
 ## Test everything
 
 ```sh
-.venv/bin/python -m pytest -q          # app: 306 passed (23 Postgres tests skip)
-sdk/.venv/bin/python -m pytest sdk -q  # SDK: 36 passed (quiet config: no summary line,
+.venv/bin/python -m pytest -q          # app: 307 passed (23 Postgres tests skip)
+sdk/.venv/bin/python -m pytest sdk -q  # SDK: 42 passed (quiet config: no summary line,
                                        #   so check the exit code or count the dots)
-docker run --rm -v "$PWD":/w -w /w openpolicyagent/opa:1.9.0 test policy/   # policy: 64 passed
+docker run --rm -v "$PWD":/w -w /w openpolicyagent/opa:1.9.0 test policy/   # policy: 74 passed
 python3 scripts/check-docs-pages.py    # the pages: nav, links, and every quoted line
 ```
 
@@ -231,6 +232,13 @@ scrapes it per pod (kind) / via the `metrics` Service port (Helm).
 realm signing keys are P-384 / ES384, but SPIRE 1.12.4's
 `workload_x509_svid_key_type` only allows `rsa-2048` or `ec-p256`, so X.509-SVID
 leaf keys stay EC P-256 until SPIRE adds a P-384 leaf type.
+
+**S37 is closed** — ADR-0017: a second trusted agent identity
+(`agent-specialist`, read-only tools) in policy + realm template + SPIRE
+registration; `Delegation.actors` parses nested RFC 8693 `act` claims,
+`actor_token` exchange and multi-workload verification added; tools sends the
+chain to policy. A specialist pod is not deployed by default; an existing
+cluster needs the realm re-import for the new client.
 
 **S27 is closed** — the PII-to-cloud policy rule: a run that has read PII (or a
 local-only tenant/tool) may not use a cloud model; the gateway reports local vs

@@ -2,4 +2,5 @@
 ISSUER = "http://keycloak:8080/realms/agent-platform"
 AUDIENCE = "mcp-tools"
 AGENT = "spiffe://acme.com/ns/agent-platform/sa/agent"
+SPECIALIST = "spiffe://acme.com/ns/agent-platform/sa/agent-specialist"
 OTHER_AGENT = "spiffe://acme.com/ns/agent-platform/sa/rogue"

@@ -1254,6 +1254,41 @@ not infrastructure. The live eval stays deliberately out of CI (S5).
   SPIRE agent config when a P-384/ML-DSA leaf type is supported.
 - **Verified by:** docs pages consistent (`scripts/check-docs-pages.py`).
 
+## S37 — Multi-agent delegation — **done**
+
+- **What:** a second trusted agent identity (`agent-specialist`), scoped
+  read-only in policy, with RFC 8693 actor-chain support in the SDK and verifier
+  so delegation from the primary agent to a specialist is recorded and checked.
+- **Why:** one trusted agent identity could not express "one agent delegates a
+  subtask to a narrower agent"; reusing the credential would defeat separate
+  scoping, revocation and audit.
+- **Built:**
+  - **Policy** (`policy/authz.rego`): `trusted_agents = {primary, specialist}`;
+    `is_trusted` is membership. `delegated_agent_tools` scopes the specialist to
+    `crm.customer.read`, `crm.orders.list`, `tickets.read`; calls outside the scope
+    are denied with a named reason, before role policy and still subject to
+    tenant/role/approval rules. Optional `input.actors` chain: any untrusted actor
+    denies (`delegation chain includes an untrusted agent`).
+  - **SDK**: `Delegation.actors` walks nested `act` claims (direct call =
+    `(agent,)`); `TokenExchanger.exchange(actor_token=...)` sends RFC 8693
+    `actor_token`/`actor_token_type`; `Settings.trusted_workloads` +
+    `TRUSTED_WORKLOADS` accept more than one trusted workload; `TokenVerifier`
+    enforces the set.
+  - **Tools**: passes `actors` in the policy context; deployment/pHelm env
+    `TRUSTED_WORKLOADS` and `ALLOWED_WORKLOADS` include the specialist.
+  - **Identity**: realm template gains the `agent-specialist` client (same
+    client-jwt/JWKS exchange, audience + tenant mappers); `setup.sh` registers
+    the `agent-specialist` SPIRE entry; `workload.AGENT_SPECIALIST` constant.
+  - **Docs**: ADR-0017, roles-and-tools, backlog, HANDOFF, living pages.
+- **Verified by:** OPA **74/74** (specialist read allowed, refund/PII denied,
+  untrusted chain denied, primary unchanged); SDK tests (nested `act` → actors,
+  multiple trusted workloads, actor_token exchange); tools enforcement sends
+  the chain; realm parses (client list checked); app **307 passed / 23 skipped**,
+  SDK **42**, OPA **74/74**; semgrep clean; docs pages consistent.
+- **Residual, named:** no specialist pod is deployed by default (identity,
+  policy and wiring are enabled); an existing cluster needs the realm re-import
+  to gain the new Keycloak client, as with any realm-template change.
+
 ## Not slices (documented limits)
 
 - **There is exactly one agent, by construction.** One workload, one SPIFFE ID
