@@ -89,6 +89,10 @@ spec:
               value: spiffe://acme.com/ns/agent-platform/sa/agent, spiffe://acme.com/ns/agent-platform/sa/agent-specialist
             - name: OPA_URL
               value: http://opa:8181
+            # Shadow policy (S40): point at a candidate OPA to compare decisions
+            # without enforcing them; differences audit as policy.shadow_diff.
+            - name: OPA_SHADOW_URL
+              value: ""
             # Machine hops to the api: SPIFFE, with the tools naming themselves.
             - name: APPROVALS_URL
               value: https://api:8443
