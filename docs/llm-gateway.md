@@ -189,8 +189,7 @@ Point the gateway at a cloud provider and a multi-step run re-exposes the previo
 tool result to that provider (T11). The platform's position (ADR-0013): a cloud
 provider is **opt-in**, and the fine control — "this tenant or tool may only use a
 local model" — belongs in **policy**, because the gateway cannot see which tool
-produced the prompt. The policy rule is left as future work, named rather than
-pretended.
+produced the prompt. It is implemented as S27 (next section).
 
 ## Cloud and PII — the policy rule (S27, ADR-0013)
 
@@ -213,6 +212,19 @@ it**, because the gateway sees a prompt, not the tool that produced it.
 - To change what a tenant or tool may do, edit `local_only_tenants` /
   `local_only_tools` in `policy/authz.rego`, add a test, and roll the bundle out
   ([policy-lifecycle.md](policy-lifecycle.md)).
+
+### Redaction before egress (S33)
+
+On the **cloud** route the gateway masks secrets and personal data in every
+message's `content` before the provider call (`app/gateway/redaction.py`): JWTs,
+bearer tokens, JSON fields with PII names (email, phone, name, address, card, …),
+email addresses, phone numbers and card-like 13–19 digit runs become
+`[REDACTED:jwt]` / `[REDACTED:pii]`; a message that changed is counted in an
+`llm.redacted` audit event (the count, never the content). Local routes — Ollama
+and the in-cluster `provider-stub` — are deliberately **not** redacted: nothing
+leaves the machine and the model is meant to see the data. Redaction is a
+value-pattern safety net on top of S27's policy rule, not a substitute for it: a
+run that has read PII is denied the cloud route outright.
 
 **What it does not do:** the agent is the caller that asks policy — the gateway
 still cannot see the tool, and does not independently verify the tenant/PII

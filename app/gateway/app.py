@@ -24,6 +24,7 @@ from pydantic import BaseModel
 from agentnhi import audit
 from app.common.telemetry import instrument_fastapi, setup_telemetry, span
 from app.gateway.limits import estimate_tokens, limiter_from_env
+from app.gateway.redaction import redact_messages
 
 app = FastAPI(title="LLM gateway")
 setup_telemetry("gateway")
@@ -108,7 +109,7 @@ def _model_route() -> str:
     if provider == "ollama":
         return "local"
     host = (urlparse(os.environ.get("LLM_BASE_URL", "")).hostname or "").lower()
-    if host == "provider-stub" or host.endswith(".svc"):
+    if host == "provider-stub" or host.endswith(".svc") or host.endswith(".svc.cluster.local"):
         return "local"
     return "cloud"
 
@@ -188,6 +189,14 @@ def chat(req: ChatRequest, authorization: str | None = Header(default=None)) -> 
     payload["model"] = model
     if _strip_response_format():
         payload.pop("response_format", None)
+    # Redaction before egress (T8): the only path off the cluster is a cloud
+    # provider, and a prompt may carry a PII observation or a task's own personal
+    # data. Local routes (Ollama, the in-cluster stub) are deliberately not
+    # redacted — there the model is meant to see the data, on this machine.
+    if _model_route() == "cloud":
+        payload["messages"], redacted = redact_messages(payload.get("messages") or [])
+        if redacted:
+            audit("llm.redacted", caller=caller, messages=redacted)
     # The key is optional: a keyless provider (the in-cluster stub, a local
     # vLLM/LiteLLM) needs no Authorization. Sending `Bearer ` with an empty key is
     # not just useless — httpx rejects the illegal header value, so the call never

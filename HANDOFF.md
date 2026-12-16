@@ -26,9 +26,10 @@
   Keycloak client, **S28** made the vendor call on-behalf-of the user (a second token
   exchange, ADR-0014), **S29** hardened revocation (a fail-closed option, and a refusal
   that names the revocation), **S31** polished the docs search, **S32** moved the
-  signing keys to P-384 / ES384 (CNSA 1.0 level; ADR-0016), and **S27** made the
-  PII-to-cloud model rule policy (ADR-0013). Done: **S1–S29, S31–S32**; reserved:
-  **S30**.
+  signing keys to P-384 / ES384 (CNSA 1.0 level; ADR-0016), **S27** made the
+  PII-to-cloud model rule policy (ADR-0013), and **S33** redacts secrets and PII in
+  the gateway before a cloud model sees a prompt (T8). Done: **S1–S29, S31–S33**;
+  reserved: **S30**.
 - **Repo:** `github.com/fkadusei/agent-identity-platform` — **public**, MIT.
 - **Last updated:** 2026-12-16
 
@@ -84,7 +85,7 @@ Then open **https://localhost:8443**. Demo users:
 ## Test everything
 
 ```sh
-.venv/bin/python -m pytest -q          # app: 300 passed (23 Postgres tests skip)
+.venv/bin/python -m pytest -q          # app: 302 passed (23 Postgres tests skip)
 sdk/.venv/bin/python -m pytest sdk -q  # SDK: 36 passed (quiet config: no summary line,
                                        #   so check the exit code or count the dots)
 docker run --rm -v "$PWD":/w -w /w openpolicyagent/opa:1.9.0 test policy/   # policy: 64 passed
