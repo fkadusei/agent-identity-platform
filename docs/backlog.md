@@ -1517,22 +1517,22 @@ not infrastructure. The live eval stays deliberately out of CI (S5).
     workflow 4 + one-time runner setup, backlog, HANDOFF.
 - **Verified by:** evals JSON-report unit test; app **348 passed / 30 skipped**,
   SDK **46**, OPA **74/74**; semgrep clean; docs consistent; live run of
-  `./scripts/nightly-evals.sh` on kind after rebuild (threshold checked).
+  `./scripts/nightly-evals.sh` on kind after rebuild: **6/11 passed** against
+  `llama3.2:3b`, threshold 5, step summary written, exit 0.
 - **Residual, named:** the schedule needs a self-hosted runner (or local cron);
   a hosted-runner live eval remains deliberately absent because the model is local.
 
 ## Not slices (documented limits)
 
-- **There is exactly one agent, by construction.** One workload, one SPIFFE ID
-  (`spiffe://acme.com/ns/agent-platform/sa/agent`), held by two interchangeable
-  replicas — runs are checkpointed in Postgres, so either can resume, and many run
-  at once as the same agent. `policy/authz.rego` trusts that ID and no other
-  (`is_trusted if input.agent == trusted_agent`), so a second agent is refused as an
-  untrusted workload until it is registered *and* the policy names it. The seams are
-  already per-agent — policy reads `input.agent`, the gateway keys its limits on the
-  proven caller, the audit records `spiffe_id` — so a second agent would be a policy
-  and manifest change (a set of trusted agents, and probably per-agent role → tool
-  matrices), not a redesign. Noted here because it was nowhere until it was asked.
+- **One primary agent workload by default (plus a delegated specialist identity,
+  S37).** `spiffe://acme.com/ns/agent-platform/sa/agent` is held by two
+  interchangeable replicas — runs are checkpointed in Postgres, so either can
+  resume, and many run at once. Policy trusts that ID and the read-only
+  `agent-specialist` (`trusted_agents` in `policy/authz.rego`; the specialist is
+  scoped by `delegated_agent_tools` and must be in the RFC 8693 actor chain).
+  A specialist pod is not deployed by the default manifests; a further agent is a
+  policy scope entry, a realm client (reconciled by S42), a SPIRE entry and an
+  allow-list entry — not a redesign.
 - The trust domain (`acme.com`) and the demo passwords are documentation, not
   configuration to change.
 - The mesh proxy is a native sidecar, so `kubectl exec` may need `-c <container>`.
