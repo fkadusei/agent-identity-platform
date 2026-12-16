@@ -181,6 +181,33 @@ def _workload_token() -> str:
     return token
 
 
+def gateway_route() -> str | None:
+    """Ask the gateway which model route it is configured to use: local or cloud.
+
+    No gateway configured (the development direct-provider path) has no in-cluster
+    guarantee, so it is classified "cloud" — the conservative answer. With a
+    gateway configured but unreachable, None is returned and the caller reports it
+    rather than guessing.
+    """
+    gateway = os.environ.get("LLM_GATEWAY_URL")
+    if not gateway:
+        return "cloud"
+    client = _mtls_client()
+    try:
+        resp = client.get(
+            f"{gateway.rstrip('/')}/v1/route",
+            headers={"Authorization": f"Bearer {_workload_token()}"},
+            timeout=10,
+        )
+        resp.raise_for_status()
+        route = (resp.json() or {}).get("route")
+        return route if route in ("local", "cloud") else None
+    except Exception:  # noqa: BLE001 - the caller refuses / reports the fault
+        return None
+    finally:
+        client.close()
+
+
 def _chat(prompt: str) -> str:
     """Return the model's reply, via the gateway when configured."""
     gateway = os.environ.get("LLM_GATEWAY_URL")

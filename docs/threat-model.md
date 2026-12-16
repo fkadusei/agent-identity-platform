@@ -86,13 +86,18 @@ reads personal data under an approval sends nothing off the machine; a
 SPIFFE-authenticated **LLM gateway** (`app/gateway/`) that is the only egress
 point and holds the provider key, so the agent has no model credential; redaction
 before egress and provider retention controls; PII-tagged tools gated by policy.
-A **cloud provider is opt-in** (ADR-0013): the gateway cannot see which tool
-produced the prompt, so the fine control — "this tenant or tool may only use a
-local model" — belongs in policy, and is named as future work rather than assumed.
-**Test.** The gateway refuses connections without a client SVID (attack suite
-#6); a policy test asserts PII tools require approval; the hosted branch (the
-resolved model is forwarded, `response_format` is strippable) is covered by
-`app/gateway/tests/test_gateway.py` and the in-cluster `provider-stub`.
+A **cloud provider is opt-in** (ADR-0013), and a **policy rule** (S27) decides the
+model route: a run that has read a PII tool, a local-only tenant (`globex`) or a
+local-only tool may not use a cloud model; local is always allowed for a scoped,
+trusted caller; an unknown route or an unreachable policy fails closed. The gateway
+reports whether it is configured local or cloud (`GET /v1/route`); the agent asks
+policy (`model_decision`) before each model call and a refusal ends the run
+`refused` with policy's reason.
+**Test.** Policy tests (`policy/tests/authz_test.rego`) cover `model_allowed` /
+`model_reason`; the gateway's `/v1/route` is tested in
+`app/gateway/tests/test_gateway.py`; the agent's pre-call refusal is tested in
+`app/agent/tests/test_model_policy.py`; a policy test asserts PII tools require
+approval; the gateway refuses connections without a client SVID (attack suite #6).
 
 ## T9 — Cross-tenant data leakage
 
@@ -101,9 +106,12 @@ resolved model is forwarded, `response_format` is strippable) is covered by
 the realm and surfaced as `Delegation.tenant`. Policy denies any caller without a
 tenant (fail closed); every data accessor takes the tenant and returns nothing
 outside it, so another tenant's record is indistinguishable from one that does
-not exist; and a signup cannot choose its own tenant. See
-[`tenancy.md`](tenancy.md).
-**Test.** `scripts/tenancy-tests.sh` walks claim → policy → data, and unit tests
+not exist; and a signup cannot choose its own tenant. A JSON `null` or empty
+tenant is refused like a missing one (`valid_tenant` / `has_tenant` — found while
+adding S27: Python clients send `None` as `null`, and Rego treats `null` as
+defined). See [`tenancy.md`](tenancy.md).
+**Test.** `scripts/tenancy-tests.sh` walks claim → policy → data;
+`policy/tests/authz_test.rego` covers a `null` and `""` tenant; and unit tests
 cover each layer (`app/tests/test_simulators.py`,
 `app/tools/tests/test_enforcement.py`, `app/sandbox/tests/test_sandbox.py`).
 

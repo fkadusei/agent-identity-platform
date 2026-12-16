@@ -705,7 +705,7 @@ tool.reported_error   {"tool": "refunds.issue", "reason": "unknown order"}</pre>
     in the hosted branch stopped it working, and the interesting half was a decision, not a code
     fix: <i>may a cloud model see the personal data the agent can read under approval?</i> The
     answer, recorded in ADR-0013, is that a cloud model is <b>opt-in</b> and the fine control
-    belongs in policy.
+    belongs in policy — implemented as <b>S27</b>.
   </p>
   <p>
     The default is still local (Ollama), deliberately: when the agent reads personal data under an
@@ -733,13 +733,18 @@ tool.reported_error   {"tool": "refunds.issue", "reason": "unknown order"}</pre>
     provider is then only a matter of setting the key.
   </div>
   <div class="callout warn">
-    <b>The decision: what a cloud model may see</b>
+    <b>The decision: what a cloud model may see — and the rule (S27)</b>
     Local-only means a run that reads PII under approval cannot send it anywhere. A cloud provider
-    changes that — a multi-step run re-exposes the previous tool result to the model (T11). The
-    platform's answer: a cloud provider is <b>opt-in</b>, and the fine-grained control ("this
-    tenant/tool may only use a local model") belongs in <b>policy</b>, because the gateway cannot
-    see which tool produced the prompt. Documented in ADR-0013; the policy rule itself is left as
-    future work rather than pretended.
+    changes that — a multi-step run re-exposes the previous tool result to the model (T11). So a
+    cloud provider is <b>opt-in</b>, and a <b>policy rule</b> decides the route: local is always
+    allowed for a scoped caller; cloud is denied when the run has read a PII tool, for the
+    <code>globex</code> tenant (<code>local_only_tenants</code>) and for tools in
+    <code>local_only_tools</code>. The gateway reports whether it is configured local or cloud
+    (<code>GET /v1/route</code>); the agent asks policy (<code>model_decision</code>) before every
+    model call, and a refusal ends the run <code>refused</code> with the policy's reason. The
+    residual: the agent is the caller that asks policy — the gateway cannot see the tool.
+    Adding the rule also surfaced (and fixed) a fail-open: a JSON <code>null</code> tenant passed
+    the policy's bare tenant guards; the policy now requires a non-empty string tenant.
   </div>
 </section>
 

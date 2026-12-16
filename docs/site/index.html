@@ -1077,12 +1077,15 @@ approval_refund_limit := 500   # <= this (and > auto): needs approval; above: de
     the path can be run with nobody's cloud key — <code>LLM_BASE_URL=http://provider-stub:8080/v1</code>.
   </p>
   <div class="callout warn">
-    <b>What a cloud model may see is a decision, not a default</b>
+    <b>What a cloud model may see is a policy decision</b>
     Local-only means a run that reads PII under an approval sends nothing off the machine. A
     cloud provider changes that: a multi-step run re-exposes an earlier tool result to the model
-    (T11). The platform's answer is that a cloud provider is <b>opt-in</b>, and the finer control
-    belongs in policy — "this tenant, or this tool, may only use a local model" — rather than in
-    the gateway, which cannot see which tool produced the prompt. Recorded in <b>ADR-0013</b>.
+    (T11). So a cloud provider is <b>opt-in</b>, and a <b>policy rule</b> decides the route: a run
+    that has read PII, a local-only tenant (<code>globex</code>) or a local-only tool may not use
+    a cloud model — local is always allowed for a scoped caller. The gateway reports whether it
+    is configured local or cloud (<code>GET /v1/route</code>); the agent asks policy before every
+    model call, because the gateway cannot see which tool produced the prompt. Recorded in
+    <b>ADR-0013</b> (implemented as S27).
   </div>
   <div class="callout info">
     <b>The gateway is not on the internet</b>
@@ -1868,6 +1871,7 @@ thinking: '{"tool": "refunds.quote", "args": {} }'   ← correct, and ignored</p
       <tr><td>S24</td><td>A resumed approval issues one refund, not two</td></tr>
       <tr><td>S25</td><td>Cross-page search for the docs, on a generated index</td></tr>
       <tr><td>S26</td><td>Reap a retired workload's SPIRE entry and Keycloak client</td></tr>
+      <tr><td>S27</td><td>The PII-to-cloud policy rule: a run that read PII may only continue on a local model</td></tr>
       <tr><td>S28</td><td>Downstream on-behalf-of: the vendor receives a token that names the user</td></tr>
       <tr><td>S29</td><td>Revocation hardening: a fail-closed option, and a refusal that names the revocation</td></tr>
       <tr><td>S31</td><td>Docs search polish: stemming, ranking, highlights</td></tr>

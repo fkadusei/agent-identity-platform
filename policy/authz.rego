@@ -88,6 +88,7 @@ role_tools_for(tenant, role) := tools if {
 }
 
 role_tools_for(tenant, role) := tools if {
+  valid_tenant(tenant)
   tools := default_role_tools[role]
   not tenant_role_tools[tenant][role]
 }
@@ -101,10 +102,16 @@ known_roles := {role | some role, _ in default_role_tools} | {role |
 # The resolved matrix for the *caller's* tenant, for the Roles page. It reads
 # input.tenant like `tools_for_roles`, so the page shows what this caller's tenant
 # actually has rather than the global default.
-role_matrix := {role: role_tools_for(input.tenant, role) | some role in known_roles} if input.tenant
+role_matrix := {role: role_tools_for(input.tenant, role) | some role in known_roles} if has_tenant
 
 refund_tool := "refunds.issue"
 pii_tools := {"privacy.pii.read"}
+# Which model route may a run use? (S27, ADR-0013.) Local is always allowed for
+# a scoped caller; a cloud model is denied when the run has read a PII tool, when
+# the tool that produced an observation is local-only, or when the tenant is
+# local-only. These two sets are the operator's policy surface.
+local_only_tenants := {"globex"}
+local_only_tools := {"privacy.pii.read"}
 auto_refund_limit := 50        # <= this: allowed outright
 approval_refund_limit := 500   # <= this (and > auto): needs approval; above: denied
 
@@ -126,19 +133,33 @@ default catalogue := []
 # ---------------------------------------------------------------------------
 is_trusted if input.agent == trusted_agent
 
+# A tenant must be a non-empty string. A JSON null is *defined* in Rego, so a bare
+# `input.tenant` guard would let it through — Python clients send `None` as null.
+# Found while adding S27; the old unscoped tests only removed the key.
+valid_tenant(t) if {
+  is_string(t)
+  t != ""
+}
+
+has_tenant if valid_tenant(input.tenant)
+
 has_role(role) if role in input.roles
 
 # The union of the caller's roles' tools, in the caller's tenant. `input.tenant`
 # is not optional: an unscoped identity resolves no tools at all, which is why
 # `tools_for_roles` and `may_call` can never disagree about what is offered.
 may_call(tool) if {
+  has_tenant
   some role in input.roles
   tool in role_tools_for(input.tenant, role)
 }
 
 # The tools a set of roles may call — the agent asks for this so the model is
 # offered only what it could actually use (the policy stays the enforcement).
+default tools_for_roles := set()
+
 tools_for_roles := tools if {
+  has_tenant
   tools := {tool | some role in input.roles; some tool in role_tools_for(input.tenant, role)}
 }
 
@@ -156,31 +177,31 @@ deny if not is_trusted
 
 deny if {
   is_trusted
-  not input.tenant
+  not has_tenant
 }
 
 deny if {
   is_trusted
-  input.tenant
+  has_tenant
   count(catalogue) > 0
   not input.tool in catalogue
 }
 
 deny if {
   is_trusted
-  input.tenant
+  has_tenant
   not may_call(input.tool)
 }
 
 deny if {
   is_trusted
-  input.tenant
+  has_tenant
   startswith(input.tool, "bulk.")
 }
 
 deny if {
   is_trusted
-  input.tenant
+  has_tenant
   may_call(input.tool)
   input.tool == refund_tool
   not is_positive_number(input.amount)
@@ -188,7 +209,7 @@ deny if {
 
 deny if {
   is_trusted
-  input.tenant
+  has_tenant
   may_call(input.tool)
   input.tool == refund_tool
   is_positive_number(input.amount)
@@ -200,7 +221,7 @@ deny if {
 # ---------------------------------------------------------------------------
 needs_approval if {
   is_trusted
-  input.tenant
+  has_tenant
   may_call(input.tool)
   input.tool == refund_tool
   is_positive_number(input.amount)
@@ -210,7 +231,7 @@ needs_approval if {
 
 needs_approval if {
   is_trusted
-  input.tenant
+  has_tenant
   may_call(input.tool)
   input.tool in pii_tools
   has_role("privacy")
@@ -221,7 +242,7 @@ needs_approval if {
 # ---------------------------------------------------------------------------
 allow if {
   is_trusted
-  input.tenant
+  has_tenant
   may_call(input.tool)
   input.tool != refund_tool
   not input.tool in pii_tools
@@ -229,7 +250,7 @@ allow if {
 
 allow if {
   is_trusted
-  input.tenant
+  has_tenant
   may_call(input.tool)
   input.tool == refund_tool
   is_positive_number(input.amount)
@@ -261,7 +282,7 @@ decision := "allow" if {
 # ---------------------------------------------------------------------------
 reason := "denied: untrusted workload identity" if not is_trusted
 
-else := "denied: caller has no tenant (unscoped identity)" if not input.tenant
+else := "denied: caller has no tenant (unscoped identity)" if not has_tenant
 
 else := sprintf("denied: %v is not a known tool", [input.tool]) if {
   count(catalogue) > 0
@@ -307,3 +328,71 @@ else := "requires privacy approval: PII access" if {
 else := sprintf("allowed: %v is within your role", [input.tool]) if allow
 
 else := "denied by default: no rule permitted this action"
+
+# ---------------------------------------------------------------------------
+# Model route (S27, ADR-0013) — may this run use a cloud model?
+#
+# The gateway is the only egress, but it sees a prompt, not the tool that
+# produced it. The agent has the context (tenant, the tools it has called) and
+# asks policy before each model call. Local is always allowed for a scoped
+# caller. A cloud model is denied when the run has read a PII tool's result (S22
+# feeds that result back into the next prompt), when the tool is local-only, or
+# when the tenant is local-only. Unknown route / no tenant / untrusted agent:
+# deny — fail closed.
+# ---------------------------------------------------------------------------
+is_local_only_tenant if {
+  has_tenant
+  input.tenant in local_only_tenants
+}
+
+has_pii_observation if {
+  some t in input.tools
+  t in pii_tools
+}
+
+has_local_only_tool if {
+  some t in input.tools
+  t in local_only_tools
+}
+
+valid_route if input.route in {"local", "cloud"}
+
+default model_allowed := false
+
+model_allowed if {
+  is_trusted
+  has_tenant
+  input.route == "local"
+}
+
+model_allowed if {
+  is_trusted
+  has_tenant
+  input.route == "cloud"
+  not is_local_only_tenant
+  not has_pii_observation
+  not has_local_only_tool
+}
+
+model_reason := "denied: untrusted workload identity" if not is_trusted
+
+else := "denied: caller has no tenant (unscoped identity)" if not has_tenant
+
+else := "denied: unknown model route" if not valid_route
+
+else := "allowed: local model" if input.route == "local"
+
+else := "allowed: cloud model" if {
+  model_allowed
+  input.route == "cloud"
+}
+
+else := "denied: this tenant may only use a local model" if is_local_only_tenant
+
+else := "denied: this run has read personal data and may only continue on a local model" if has_pii_observation
+
+else := "denied: this tool may only use a local model" if has_local_only_tool
+
+else := "denied: a cloud model is not permitted for this run"
+
+model_decision := {"allowed": model_allowed, "reason": model_reason}

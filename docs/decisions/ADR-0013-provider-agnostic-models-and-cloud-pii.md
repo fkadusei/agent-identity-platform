@@ -1,6 +1,7 @@
 # ADR-0013: Provider-agnostic models — and what a cloud model may see
 
-- **Status:** Accepted
+- **Status:** Accepted — **implemented**: the gateway's provider-agnostic path (S17)
+  and the cloud-PII policy rule (S27, below).
 - **Date:** 2026-10-03
 - **Related:** ADR-0006 (synthetic data), ADR-0009 (provider-agnostic LLM + identity-authenticated gateway), ADR-0012 (transport identity), S17
 
@@ -34,17 +35,45 @@ fine control left to policy.**
   local remains the default.
 - The control that decides *what* a cloud model may see — "this tenant, or this tool,
   may only use a local model" — belongs in **policy**, not the gateway: the gateway
-  sees a prompt, not the tool that produced it, so it cannot make that judgement. The
-  rule is documented here and in `docs/llm-gateway.md` as **future work**, and not
-  pretended to exist.
+  sees a prompt, not the tool that produced it, so it cannot make that judgement. It
+  is **implemented as S27** (below).
+
+## Implemented as S27 (2026-12-16)
+
+- **Policy** (`policy/authz.rego`): `model_allowed` / `model_reason` / `model_decision`.
+  Local is always allowed for a scoped, trusted caller. A **cloud** model is denied
+  when the run has read a PII tool's result (S22 feeds it into the next prompt), when
+  the tenant is in `local_only_tenants` (`globex`), or when a tool is in
+  `local_only_tools` (`privacy.pii.read`). An unknown route, a missing/empty/null
+  tenant, or an untrusted agent is denied — fail closed.
+- **Gateway** (`app/gateway/app.py`): `GET /v1/route` (mTLS + JWT-SVID) reports the
+  route it is configured for: `local` for Ollama and the in-cluster stub
+  (`provider-stub`, a `.svc` endpoint); `cloud` for any other OpenAI-compatible
+  endpoint. The gateway only reports; policy decides.
+- **Agent** (`app/agent/live.py`, `app/agent/llm.py`): before every model call the
+  agent asks policy `model_decision` with `{agent, tenant, tools, route}` (the tools
+  are the tools already called in this run). A refusal ends the run `refused` with
+  policy's reason and audits `model.refused`; an unknown route is an error, not a
+  model call. The development direct-provider path (no gateway) is classified
+  `cloud`.
+- **Also fixed while adding it:** a JSON `null` tenant passed the bare
+  `input.tenant` guards (Rego treats `null` as defined; the Python clients send
+  `None` as `null`), so an unscoped caller got the default matrix and `allow`.
+  `valid_tenant`/`has_tenant` now require a non-empty string tenant; `tools_for_roles`
+  defaults to the empty set; tests cover `null` and `""`.
+- **Residual, named:** the agent is the caller that asks policy, and the gateway
+  cannot independently verify the tenant/PII context (it sees a prompt, not the
+  tool). The agent is trusted code in this model; a compromised agent could bypass
+  the check. The gateway still holds the key and the route is operator-configured.
 
 ## Consequences
 
 - The platform is honestly provider-agnostic: local and hosted models are both real,
   tested paths, and "swap models" no longer means "swap local models".
 - Local-by-default keeps PII on-premises unless an operator deliberately opts into a
-  cloud provider. That is a posture, not a proof: opting in is the moment the S22/T11
-  leak becomes reachable, and it is the operator's decision, recorded here.
+  cloud provider. Since S27 a cloud route is denied for a run that has read PII and
+  for local-only tenants/tools; the agent asks policy before each model call. The
+  residual is the agent's trust (above), not an implicit allowance.
 - The gateway carries one more configuration surface (`LLM_*`), rendered from `.env`
   into `llm-config` by `setup.sh`.
 - A real cloud run still needs a key we do not keep in the repository; the stub makes
@@ -57,6 +86,6 @@ fine control left to policy.**
 - **Gate by tool in the gateway.** Rejected: the gateway never sees the tool — only the
   assembled prompt. A control there would be fiction. Policy is where the platform
   already decides per tool and tenant.
-- **Block cloud entirely by default with an allow-list.** Deferred, not rejected: the
-  policy rule is the natural home for it (a per-tenant/per-tool "local only"), and is
-  the named next step rather than a half-built switch here.
+- **Block cloud entirely by default with an allow-list.** Not taken: S27 implements
+  the per-tenant/per-tool "local only" rule instead; a tenant that is not local-only
+  may use a cloud route when no PII has been read.

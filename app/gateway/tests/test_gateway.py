@@ -264,3 +264,35 @@ def test_token_budget_returns_429(monkeypatch):
     denied = client.post("/v1/chat/completions", json=body)
     assert denied.status_code == 429
     assert "budget" in denied.json()["detail"]
+
+
+# --- the model route, for the agent's policy check (S27) ---------------------
+
+
+def test_route_requires_a_caller():
+    assert TestClient(app).get("/v1/route").status_code == 401
+
+
+def test_route_is_local_for_ollama(monkeypatch):
+    _as_caller(monkeypatch)
+    monkeypatch.setenv("LLM_PROVIDER", "ollama")
+    body = TestClient(app).get("/v1/route", headers={"Authorization": "Bearer x"}).json()
+    assert body["route"] == "local"
+
+
+def test_route_is_local_for_the_in_cluster_stub(monkeypatch):
+    _as_caller(monkeypatch)
+    monkeypatch.setenv("LLM_PROVIDER", "openai-compatible")
+    monkeypatch.setenv("LLM_BASE_URL", "http://provider-stub:8080/v1")
+    monkeypatch.setenv("LLM_MODEL", "stub")
+    body = TestClient(app).get("/v1/route", headers={"Authorization": "Bearer x"}).json()
+    assert body["route"] == "local"
+
+
+def test_route_is_cloud_for_an_external_provider(monkeypatch):
+    _as_caller(monkeypatch)
+    monkeypatch.setenv("LLM_PROVIDER", "openai-compatible")
+    monkeypatch.setenv("LLM_BASE_URL", "https://api.openai.com/v1")
+    monkeypatch.setenv("LLM_MODEL", "gpt-4o-mini")
+    body = TestClient(app).get("/v1/route", headers={"Authorization": "Bearer x"}).json()
+    assert body["route"] == "cloud"

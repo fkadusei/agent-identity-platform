@@ -1118,6 +1118,43 @@ not infrastructure. The live eval stays deliberately out of CI (S5).
   the real local model (`llama3.2:3b` through the gateway): read → `$200` held →
   approved → issued.
 
+## S27 — The PII-to-cloud policy rule — **done**
+
+- **What:** a policy rule that decides whether a run may use a cloud model: "this
+  tenant or this tool may only use a local model", and a run that has read PII
+  cannot continue on a cloud model.
+- **Why:** ADR-0013 named it as the last security-relevant gap. S19/S22 made it
+  concrete: a multi-step run feeds the previous tool result back into the next
+  prompt, so a `privacy.pii.read` as step 1 would reach whichever model the gateway
+  points at. The gateway cannot make the judgement (it sees a prompt, not the
+  tool); policy can.
+- **Built:**
+  - **Policy** — `model_allowed` / `model_reason` / `model_decision` in
+    `policy/authz.rego`; `local_only_tenants := {"globex"}` and
+    `local_only_tools := {"privacy.pii.read"}`. Local is allowed for a scoped,
+    trusted caller; cloud is denied after a PII read, for a local-only tenant/tool,
+    and for an unscoped/untrusted caller; unknown route fails closed.
+  - **Fixed while adding it** — a JSON `null` tenant passed the bare
+    `input.tenant` guards (Rego treats `null` as defined; Python sends `None` as
+    `null`), so an unscoped caller got the default matrix and `allow`.
+    `valid_tenant`/`has_tenant` now require a non-empty string tenant;
+    `tools_for_roles` defaults to `set()`; tests cover `null` and `""`.
+  - **Gateway** — `GET /v1/route` (mTLS + JWT-SVID) reports `{provider, model,
+    route}`; `local` for Ollama and the in-cluster stub, `cloud` otherwise.
+  - **Agent** — `gateway_route()` + `LiveDeps.decide` asks policy `model_decision`
+    with `{agent, tenant, tools, route}` before `decide_tool`; a refusal ends the run
+    `refused` with policy's reason and audits `model.refused`; an unknown route is an
+    error; the direct-provider dev path is classified `cloud`.
+  - **Docs** — ADR-0013 updated (implemented); T8/T9, llm-gateway, privacy, the
+    living pages.
+- **Residual, named:** the agent asks policy; the gateway cannot independently
+  verify the tenant/PII context. The agent is trusted code; a compromised agent
+  could skip the check.
+- **Verified by:** OPA **64/64** (policy tests include local/cloud, PII, local-only
+  tenant/tool, unscoped/`null`/`""`, untrusted, unknown route, reason strings);
+  app **300 passed / 23 skipped**, SDK **36**; gateway `/v1/route` and agent
+  pre-call refusal tests.
+
 ## Not slices (documented limits)
 
 - **There is exactly one agent, by construction.** One workload, one SPIFFE ID

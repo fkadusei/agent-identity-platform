@@ -25,11 +25,12 @@
   added cross-page search, **S26** reaps a retired workload's SPIRE entry and
   Keycloak client, **S28** made the vendor call on-behalf-of the user (a second token
   exchange, ADR-0014), **S29** hardened revocation (a fail-closed option, and a refusal
-  that names the revocation), **S31** polished the docs search, and **S32** moved the
-  signing keys to P-384 / ES384 (CNSA 1.0 level; ADR-0016). Done: **S1–S26,
-  S28–S29, S31–S32**; reserved: **S27, S30**.
+  that names the revocation), **S31** polished the docs search, **S32** moved the
+  signing keys to P-384 / ES384 (CNSA 1.0 level; ADR-0016), and **S27** made the
+  PII-to-cloud model rule policy (ADR-0013). Done: **S1–S29, S31–S32**; reserved:
+  **S30**.
 - **Repo:** `github.com/fkadusei/agent-identity-platform` — **public**, MIT.
-- **Last updated:** 2026-12-13
+- **Last updated:** 2026-12-16
 
 ## Resuming work in a fresh session
 
@@ -83,10 +84,10 @@ Then open **https://localhost:8443**. Demo users:
 ## Test everything
 
 ```sh
-.venv/bin/python -m pytest -q          # app: 286 passed (23 Postgres tests skip)
+.venv/bin/python -m pytest -q          # app: 300 passed (23 Postgres tests skip)
 sdk/.venv/bin/python -m pytest sdk -q  # SDK: 36 passed (quiet config: no summary line,
                                        #   so check the exit code or count the dots)
-docker run --rm -v "$PWD":/w -w /w openpolicyagent/opa:1.9.0 test policy/   # policy: 45 passed
+docker run --rm -v "$PWD":/w -w /w openpolicyagent/opa:1.9.0 test policy/   # policy: 64 passed
 python3 scripts/check-docs-pages.py    # the pages: nav, links, and every quoted line
 ```
 
@@ -201,21 +202,23 @@ End-to-end, on the cluster:
 
 ## Immediate next task
 
-Phases 1–3 are complete, every threat is addressed, and **every slice is done
-(S1–S26)**. One loose end:
+Phases 1–3 are complete, every threat is addressed, and **every slice except S30
+is done (S1–S29, S31–S32)**. One loose end:
 
 - **S1-KMS** — SPIRE's KMS KeyManager is off by default. It is one line in `.env`,
   verified against a live key, and documented in [`docs/ha.md`](docs/ha.md) and Q12.
   No action unless you want HA identity on by default.
 
-**What's next, labeled.** The IDs are reserved; a backlog entry is written when one
-is picked up. Pick by label:
+**What's next, labeled.** The one reserved ID:
 
-- **S27 — the PII-to-cloud policy rule.** ADR-0013 named it: *"this tenant, or this
-  tool, may only use a local model"* — so a run that read PII cannot continue on a
-  cloud model. The last security-relevant gap.
 - **S30 — a live cloud-provider run.** S17's one unchecked box; needs a key. The
   in-cluster stub already covers the code path.
+
+**S27 is closed** — the PII-to-cloud policy rule: a run that has read PII (or a
+local-only tenant/tool) may not use a cloud model; the gateway reports local vs
+cloud at `GET /v1/route` and the agent asks policy `model_decision` before each
+call (ADR-0013, `docs/llm-gateway.md`). Adding it also found and fixed a fail-open:
+a JSON `null` tenant bypassed the policy's tenant guards.
 
 Recently closed: **the `demo-roles.sh` cold-start flakiness.** The login helpers in
 the client scripts (`roles`, `demo`, `attack`, `role_tools`, `tenancy`) now use a

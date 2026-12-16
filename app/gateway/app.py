@@ -13,6 +13,7 @@ when a key is present).
 from __future__ import annotations
 
 import os
+from urllib.parse import urlparse
 
 import httpx
 import jwt
@@ -93,6 +94,37 @@ def _strip_response_format() -> bool:
 @app.get("/healthz")
 def healthz() -> dict:
     return {"ok": True, "provider": os.environ.get("LLM_PROVIDER", "ollama")}
+
+
+def _model_route() -> str:
+    """Is the configured model local to this cluster, or a cloud provider?
+
+    "Local" means data does not leave the cluster: local Ollama, or an
+    in-cluster OpenAI-compatible endpoint (provider-stub / any .svc host). Any
+    other OpenAI-compatible endpoint is "cloud". Policy decides whether a run
+    may use the route (S27); the gateway only reports what it is configured to.
+    """
+    provider = os.environ.get("LLM_PROVIDER", "ollama")
+    if provider == "ollama":
+        return "local"
+    host = (urlparse(os.environ.get("LLM_BASE_URL", "")).hostname or "").lower()
+    if host == "provider-stub" or host.endswith(".svc"):
+        return "local"
+    return "cloud"
+
+
+@app.get("/v1/route")
+def route(authorization: str | None = Header(default=None)) -> dict:
+    """The model route this gateway is configured to use, for S27 policy.
+
+    The agent asks policy before the model call and needs to know whether the
+    gateway points at a local model or a cloud provider. Authenticated the same
+    way as the model call: mTLS + a JWT-SVID naming the caller.
+    """
+    caller_id(authorization)
+    provider = os.environ.get("LLM_PROVIDER", "ollama")
+    model = OLLAMA_MODEL if provider == "ollama" else os.environ.get("LLM_MODEL", "")
+    return {"provider": provider, "model": model, "route": _model_route()}
 
 
 @app.post("/v1/chat/completions")

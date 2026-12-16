@@ -5,7 +5,7 @@ import json
 
 import httpx
 
-from app.common.policy import role_matrix, tools_for_roles
+from app.common.policy import model_decision, role_matrix, tools_for_roles
 
 
 def _client(handler) -> httpx.Client:
@@ -82,3 +82,64 @@ def test_role_matrix_is_empty_when_policy_cannot_answer():
         return httpx.Response(500)
 
     assert role_matrix("http://opa:8181", "acme", client=_client(handler)) == {}
+
+
+def test_model_decision_asks_policy_with_the_context():
+    seen: dict = {}
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        assert request.url.path == "/v1/data/agentnhi/authz/model_decision"
+        seen.update(json.loads(request.content)["input"])
+        return httpx.Response(200, json={"result": {"allowed": True, "reason": "allowed: cloud model"}})
+
+    got = model_decision(
+        "http://opa:8181",
+        agent="spiffe://acme.com/ns/agent-platform/sa/agent",
+        tenant="acme",
+        tools=["privacy.pii.read"],
+        route="cloud",
+        client=_client(handler),
+    )
+    assert got == {"allowed": True, "reason": "allowed: cloud model"}
+    assert seen == {
+        "agent": "spiffe://acme.com/ns/agent-platform/sa/agent",
+        "tenant": "acme",
+        "tools": ["privacy.pii.read"],
+        "route": "cloud",
+    }
+
+
+def test_a_refused_model_decision_keeps_the_policys_reason():
+    def handler(request: httpx.Request) -> httpx.Response:
+        return httpx.Response(200, json={"result": {
+            "allowed": False,
+            "reason": "denied: this run has read personal data and may only continue on a local model",
+        }})
+
+    got = model_decision(
+        "http://opa:8181", agent="a", tenant="acme", tools=["privacy.pii.read"], route="cloud",
+        client=_client(handler),
+    )
+    assert got["allowed"] is False
+    assert "personal data" in got["reason"]
+
+
+def test_model_decision_fails_closed_when_policy_is_unreachable():
+    def handler(request: httpx.Request) -> httpx.Response:
+        return httpx.Response(500)
+
+    got = model_decision(
+        "http://opa:8181", agent="a", tenant="acme", tools=[], route="local", client=_client(handler)
+    )
+    assert got["allowed"] is False
+    assert "unavailable" in got["reason"]
+
+
+def test_a_malformed_model_decision_is_not_an_allow():
+    def handler(request: httpx.Request) -> httpx.Response:
+        return httpx.Response(200, json={"result": True})
+
+    got = model_decision(
+        "http://opa:8181", agent="a", tenant="acme", tools=[], route="cloud", client=_client(handler)
+    )
+    assert got["allowed"] is False
