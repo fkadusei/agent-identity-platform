@@ -21,6 +21,8 @@ Endpoints:
     POST /approvals/verify         used by tool servers (in trust domain)
     POST /audit/events             ingest an audit record (from the services)
     GET  /audit                    your tenant's audit timeline (event/tool/user)
+    GET  /audit/verify             recompute the tenant's audit hash chain
+    GET  /audit/export             export the tenant audit trail (jsonl/csv)
     GET  /privacy/access           the PII access + approval trail   (manager)
     GET  /                         the web UI (when a build is present)
 
@@ -30,13 +32,17 @@ convenience, never the control.
 """
 from __future__ import annotations
 
+import csv
+import io
+import json
 import os
+import re
 from pathlib import Path
 
 import httpx
 from fastapi import Depends, FastAPI, Header, HTTPException
 from fastapi.middleware.cors import CORSMiddleware
-from fastapi.responses import FileResponse
+from fastapi.responses import FileResponse, Response
 from fastapi.staticfiles import StaticFiles
 
 from agentnhi import audit
@@ -365,9 +371,9 @@ def ingest_audit(
     # could forge an audit event.
     caller: str = Depends(require_workload(workload.AGENT, workload.TOOLS)),
 ) -> dict:
-    _audit.append(record)
+    sealed = _audit.append(record)
     metrics.AUDIT_EVENTS.labels(str(record.get("event", "unknown"))).inc()
-    return {"ok": True}
+    return {"ok": True, "seq": sealed.get("seq"), "hash": sealed.get("hash")}
 
 
 @app.get("/audit")
@@ -390,6 +396,65 @@ def get_audit(
         tool=tool,
         sub=sub,
         tenant=delegation.tenant or "",
+    )
+
+
+@app.get("/audit/verify")
+def verify_audit(
+    delegation: Delegation = Depends(current_delegation),
+) -> dict:
+    """Recompute the caller's tenant hash chain; report tampering (S39).
+
+    Each audit record carries `seq`, `prev_hash` and `hash`; a change to any
+    record — or a removed/reordered one — breaks the chain and is named here.
+    `head_hash` is the anchor to keep outside the store (the export carries the
+    same values); rewriting the whole chain is only detectable against it.
+    """
+    return _audit.verify(delegation.tenant or "")
+
+
+def _csv_value(value: object) -> str:
+    if isinstance(value, (dict, list)):
+        return json.dumps(value, sort_keys=True, default=str)
+    return "" if value is None else str(value)
+
+
+@app.get("/audit/export")
+def export_audit(
+    format: str = "jsonl",
+    limit: int = 10_000,
+    delegation: Delegation = Depends(current_delegation),
+) -> Response:
+    """Export the caller's tenant audit trail oldest-first, with its chain (S39).
+
+    JSON Lines is the default: one sealed record per line, so an auditor can
+    verify the chain offline. CSV carries the same fields. The export is
+    tenant-scoped, like `GET /audit`.
+    """
+    if format not in {"jsonl", "csv"}:
+        raise HTTPException(status_code=400, detail="format must be jsonl or csv")
+    tenant = delegation.tenant or ""
+    records = _audit.export(tenant, limit=max(1, min(limit, 10_000)))
+    safe = re.sub(r"[^A-Za-z0-9_.-]", "_", tenant or "unscoped")
+    if format == "jsonl":
+        body = "".join(json.dumps(r, sort_keys=True, default=str) + "\n" for r in records)
+        return Response(
+            content=body,
+            media_type="application/x-ndjson",
+            headers={"Content-Disposition": f'attachment; filename="audit-{safe}.jsonl"'},
+        )
+    standard = ["seq", "ts", "event", "sub", "tenant", "tool", "decision", "prev_hash", "hash"]
+    extra = sorted({k for r in records for k in r if k not in standard})
+    fields = standard + extra
+    buffer = io.StringIO()
+    writer = csv.DictWriter(buffer, fieldnames=fields, extrasaction="ignore")
+    writer.writeheader()
+    for record in records:
+        writer.writerow({k: _csv_value(record.get(k)) for k in fields})
+    return Response(
+        content=buffer.getvalue(),
+        media_type="text/csv",
+        headers={"Content-Disposition": f'attachment; filename="audit-{safe}.csv"'},
     )
 
 

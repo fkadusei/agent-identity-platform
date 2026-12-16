@@ -269,6 +269,29 @@ Every decision from then on reports the new revision (in the decision, the audit
 event, the trace span and OPA's decision logs). **Roll back** by re-applying the
 previous revision's bundle and restarting OPA.
 
+### Verify and export the audit trail (S39)
+
+Every audit record is sealed into a per-tenant **hash chain**: `seq` (1, 2, …),
+`prev_hash`, and `hash = SHA-256(seq + "\n" + prev_hash + "\n" + canonical JSON
+of the record without those three fields)`. Editing a stored record, or removing
+one from the middle, breaks the chain.
+
+```bash
+# recompute your tenant's chain
+curl -s --cacert $CA $API/audit/verify -H "authorization: Bearer $TOKEN"
+# {"ok":true,"checked":42,"head_seq":42,"head_hash":"…"}
+
+# export oldest-first for offline verification (JSON Lines default, or CSV)
+curl -s --cacert $CA "$API/audit/export?format=jsonl" -H "authorization: Bearer $TOKEN" \
+  -o audit-acme.jsonl
+```
+
+Keep `head_hash` (or the exported head) somewhere outside the database if you
+want to detect a wholesale rewrite of the tail; the chain detects edits and
+deletions inside the trail. The in-memory demo store is bounded (keeps the last
+500 records), so `verified` there reports `truncated: true` and starts from the
+oldest retained record; Postgres retains the whole chain from `seq = 1`.
+
 ### Sign images / the bundle
 
 See [`supply-chain.md`](supply-chain.md). Keyless in CI on a `v*` tag; the

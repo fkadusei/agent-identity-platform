@@ -24,6 +24,9 @@ feature.
 - Audit records store **references** (identifiers, decisions), not raw personal
   data.
 - Redaction runs **before** anything is logged, traced, or sent to a model.
+- Audit records are **tamper-evident** (S39): each is sealed into a per-tenant
+  hash chain (`seq`, `prev_hash`, `hash`); `GET /audit/verify` recomputes it and
+  `GET /audit/export` returns the sealed trail oldest-first for offline checks.
 
 ## Card data and PCI
 

@@ -1320,6 +1320,38 @@ not infrastructure. The live eval stays deliberately out of CI (S5).
   response, expired decision 409, notifier called); app **317 passed / 25
   skipped**, OPA **74/74**, SDK **42**; semgrep clean; docs pages consistent.
 
+## S39 — Tamper-evident audit and export — **done**
+
+- **What:** seal every audit record into a per-tenant hash chain, add a verify
+  endpoint, and export a tenant's trail (JSON Lines or CSV) with the chain fields.
+- **Why:** an audit trail is evidence; without a chain a database edit is
+  invisible, and an oversight team needs the trail outside the cluster in a
+  verifiable form.
+- **Built:**
+  - `app/audit/chain.py` — `seal` / `verify_records`: record carries `seq`,
+    `prev_hash`, `hash = SHA-256(seq + "\n" + prev_hash + "\n" + canonical JSON
+    of the record without seal fields)`; detects field edits, broken links,
+    sequence gaps and missing genesis (when required); reports `head_hash` as the
+    external anchor.
+  - `app/audit/store.py` — both stores seal on append per tenant: in-memory
+    tracks per-tenant heads (bounded, verify reports `truncated`/`from_seq`),
+    Postgres uses an `audit_chain` head row locked `FOR UPDATE` in a transaction
+    so concurrent replicas cannot fork the chain; existing unsealed rows are
+    backfilled once on startup; `verify(tenant)` and `export(tenant)` added.
+  - `app/api/main.py` — `GET /audit/verify` (recompute the caller's tenant
+    chain), `GET /audit/export?format=jsonl|csv` (oldest-first, tenant-scoped,
+    attachment); ingest returns `seq`/`hash`; records returned by `GET /audit`
+    include the seal fields.
+- **Verified by:** chain unit tests (valid, changed field, changed link,
+  re-sealed middle, gap, missing prefix, empty); store tests (per-tenant seq,
+  tamper, export order/scope, truncation); Postgres store tests (same + delete
+  gap + tamper); API tests (verify ok/tampered, export JSONL/CSV, scoping, 400,
+  401); app **334 passed / 29 skipped**, OPA **74/74**, SDK **42**; semgrep
+  clean; docs consistent.
+- **Residual, named:** a full rewrite of the chain tail is only detectable
+  against `head_hash` kept outside the store (the verify response/export gives
+  it); in-memory store is bounded to 500 records.
+
 ## Not slices (documented limits)
 
 - **There is exactly one agent, by construction.** One workload, one SPIFFE ID
