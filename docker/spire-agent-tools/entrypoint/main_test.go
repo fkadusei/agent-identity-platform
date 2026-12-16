@@ -30,3 +30,14 @@ func TestClearDataDirRemovesStaleStateAndRecreates(t *testing.T) {
 		t.Fatalf("data dir was not recreated: %v", err)
 	}
 }
+
+
+func TestClearDataDirCreatesAMissingDirectory(t *testing.T) {
+	dir := filepath.Join(t.TempDir(), "data")
+	if err := clearDataDir(dir); err != nil {
+		t.Fatal(err)
+	}
+	if info, err := os.Stat(dir); err != nil || !info.IsDir() {
+		t.Fatalf("expected data dir to be created: %v", err)
+	}
+}

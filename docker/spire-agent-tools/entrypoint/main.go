@@ -30,12 +30,23 @@ func envOr(name, fallback string) string {
 	return fallback
 }
 
-// clearDataDir removes every entry in dir and recreates an empty directory.
+// clearDataDir removes every entry inside dir, keeping the directory itself.
+// The data dir is a volume mount point, so removing the directory fails with
+// "device or resource busy"; only its contents can be removed.
 func clearDataDir(dir string) error {
-	if err := os.RemoveAll(dir); err != nil {
+	if err := os.MkdirAll(dir, 0o755); err != nil {
 		return err
 	}
-	return os.MkdirAll(dir, 0o755)
+	entries, err := os.ReadDir(dir)
+	if err != nil {
+		return err
+	}
+	for _, entry := range entries {
+		if err := os.RemoveAll(filepath.Join(dir, entry.Name())); err != nil {
+			return err
+		}
+	}
+	return nil
 }
 
 func main() {
