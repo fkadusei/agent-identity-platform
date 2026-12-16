@@ -35,7 +35,9 @@
   **S37** adds multi-agent delegation (a read-only specialist identity, policy
   scope, RFC 8693 actor chain), and **S38** makes approvals expire and can notify
   reviewers by webhook), and **S39** seals audit records into a per-tenant hash
-  chain with verify + export. Done: **S1–S29, S31–S39**; reserved: **S30**.
+  chain with verify + export), and **S40** adds policy shadow / dry-run mode.
+  **S41** adds gateway per-tenant/tool budgets and model routing. Done:
+  **S1–S29, S31–S41**; reserved: **S30**.
 - **Repo:** `github.com/fkadusei/agent-identity-platform` — **public**, MIT.
 - **Last updated:** 2026-12-16
 
@@ -91,8 +93,8 @@ Then open **https://localhost:8443**. Demo users:
 ## Test everything
 
 ```sh
-.venv/bin/python -m pytest -q          # app: 334 passed (29 Postgres tests skip)
-sdk/.venv/bin/python -m pytest sdk -q  # SDK: 42 passed (quiet config: no summary line,
+.venv/bin/python -m pytest -q          # app: 341 passed (30 Postgres tests skip)
+sdk/.venv/bin/python -m pytest sdk -q  # SDK: 46 passed (quiet config: no summary line,
                                        #   so check the exit code or count the dots)
 docker run --rm -v "$PWD":/w -w /w openpolicyagent/opa:1.9.0 test policy/   # policy: 74 passed
 python3 scripts/check-docs-pages.py    # the pages: nav, links, and every quoted line
@@ -157,7 +159,18 @@ End-to-end, on the cluster:
 `hash`); `GET /audit/verify` recomputes the chain and `GET /audit/export`
 (`jsonl`/`csv`) exports it oldest-first with the chain; Postgres uses a locked
 `audit_chain` head and backfills legacy rows; in-memory is bounded and reports
-truncation.md`).
+truncation.
+
+**S40 is closed** — `OPA_SHADOW_URL` makes the SDK `PolicyClient` evaluate a
+candidate policy alongside the live one; differences audit as
+`policy.shadow_diff`, shadow failures as `policy.shadow_unavailable`, and the
+live decision is never changed. Docs in `policy-lifecycle.md`.
+
+**S41 is closed** — the gateway accepts `X-Tenant`/`X-Tool` attribution from the
+agent, enforces optional per-tenant/per-tool daily token budgets (in-memory and
+Postgres `llm_scope_daily`) alongside the per-caller budget, and routes the model
+via `LLM_ROUTES` (tool match before tenant), auditing `llm.routed`; the S27
+local/cloud route is unchanged.md`).
 
 **Phase 3 — deploy and adoption.**
 - **Helm chart** (`deploy/helm/agent-platform`) — values-driven, ingress/TLS.

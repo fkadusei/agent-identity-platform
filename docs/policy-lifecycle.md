@@ -63,6 +63,33 @@ The bundle is what makes rollout a deployment problem rather than a code edit:
 A real deployment serves the bundle from a registry (OCI artifact) with OPA's
 bundle API and signing. Signing the bundle is the supply-chain step (ADR-0010).
 
+## Shadow mode: try a candidate policy without enforcing it (S40)
+
+A policy change is easy to test in unit tests and hard to be sure about against
+real traffic. **Shadow mode** evaluates a candidate bundle beside the live one:
+point `OPA_SHADOW_URL` (tools server / SDK setting) at an OPA serving the
+candidate, and every tool decision is sent to both.
+
+```bash
+# a candidate OPA from a branch/worktree's bundle (e.g. on a spare port)
+docker run --rm -p 8182:8182 -v "$PWD/dist/bundle:/bundle:ro" openpolicyagent/opa:1.9.0 \
+  run --server --addr :8182 --bundle /bundle
+
+# on the tools deployment (or in Helm values)
+OPA_SHADOW_URL=http://<candidate-opa>:8182
+# optional: OPA_SHADOW_POLICY_PATH if the candidate lives at another data path
+```
+
+The **live** OPA still makes the decision; the shadow result is compared and,
+when the two decisions differ, an audit event `policy.shadow_diff` records
+`tool`, `agent`, `live`, `shadow`, both reasons and both policy versions. A
+shadow that is down or returns an invalid decision logs
+`policy.shadow_unavailable` and never changes the enforced decision. Matching
+shadow decisions are not logged (only differences). Promote the candidate when
+the diffs are understood or empty, then roll the bundle out normally (above).
+The same hook is a **canary** comparison: run the candidate on a second OPA and
+compare before switching the live bundle; rollback is still a bundle re-apply.
+
 ## Decision logs
 
 OPA is started with `--set=decision_logs.console=true`, so every decision is

@@ -1352,6 +1352,62 @@ not infrastructure. The live eval stays deliberately out of CI (S5).
   against `head_hash` kept outside the store (the verify response/export gives
   it); in-memory store is bounded to 500 records.
 
+## S40 — Policy shadow / dry-run mode — **done**
+
+- **What:** evaluate a candidate policy bundle alongside the live one without
+  enforcing it; record decision differences and never let the shadow affect the
+  live decision.
+- **Why:** a policy change should be observed against real traffic before it is
+  promoted; policy-lifecycle named shadow mode as the staging step but nothing
+  implemented it.
+- **Built:**
+  - SDK `Settings.shadow_opa_url` (`OPA_SHADOW_URL`) and
+    `shadow_policy_path` (`OPA_SHADOW_POLICY_PATH`); `PolicyClient.decide`
+    evaluates live as before, then asks the shadow OPA the same input; if the
+    decisions differ audits `policy.shadow_diff` with tool, agent, live/shadow
+    decisions + reasons + policy versions; a shadow error/unknown decision audits
+    `policy.shadow_unavailable`; the returned decision is always the live one.
+  - Tools manifest and Helm values expose `OPA_SHADOW_URL: ""` (unset by
+    default); policy-lifecycle documents building a candidate OPA and reading the
+    shadow diff audit events.
+- **Verified by:** SDK tests (live decision returned despite shadow diff; shadow
+  asked with same input; matching decision no diff; shadow unavailable never
+  changes live; alternate shadow policy path), app **334 passed / 29 skipped**,
+  SDK **46**, OPA **74/74**; semgrep clean; docs consistent.
+
+## S41 — Per-tenant/tool budgets and model routing — **done**
+
+- **What:** the gateway's per-caller limits gain optional daily budgets keyed on
+  tenant and on tool path, and optional model routing by tool then tenant.
+- **Why:** one budget per caller was a named limitation; a shared agent identity
+  made one tenant's heavy use consume another's allowance, and the model was
+  fixed for every tenant/tool even though different paths want different models.
+- **Built:**
+  - `app/gateway/limits.py` — `Limiter` and `PostgresLimiter` take
+    `tenant_budgets` / `tool_budgets`; `check(caller, tenant=, tool=)` refuses
+    with a scope-named reason; `charge(...)` accumulates per scope (in-memory
+    maps; Postgres `llm_scope_daily` table, durable and shared across replicas);
+    `used_scope`; env parsers `_parse_budgets`, `_parse_routes`; `limiter_from_env`
+    reads `LLM_TENANT_BUDGETS` / `LLM_TOOL_BUDGETS`.
+  - `app/gateway/app.py` — reads `X-Tenant` / `X-Tool` (sanitised), passes them to
+    the limiter check/charge, and resolves the model from `LLM_ROUTES` (tool
+    match before tenant, default otherwise), auditing `llm.routed` and using the
+    routed model in `llm.call`/upstream payload; provider route classification
+    unchanged.
+  - `app/agent/llm.py` + `app/agent/live.py` — the agent sends `X-Tenant` and
+    `X-Tool` (last observed tool, or `plan`) with its gateway call;
+    `decide_tool` takes optional attribution (backward compatible).
+  - Manifests/Helm: gateway env `LLM_TENANT_BUDGETS`, `LLM_TOOL_BUDGETS`,
+    `LLM_ROUTES` (empty defaults).
+- **Verified by:** limiter tests (shared tenant budget, separate tenant, tool
+  budget, env parsing), Postgres limiter test (durable scopes), gateway tests
+  (tenant/tool 429, tool-beats-tenant routing, default fallback), agent test
+  (headers sent, attribution passed); app **341 passed / 30 skipped**, SDK **46**,
+  OPA **74/74**; semgrep clean; helm lint; docs consistent.
+- **Residual, named:** `X-Tenant`/`X-Tool` are caller-asserted attribution from
+  the trusted agent (same residual as S27's policy context); routing selects the
+  model name on the same provider/egress route (no cross-provider routing).
+
 ## Not slices (documented limits)
 
 - **There is exactly one agent, by construction.** One workload, one SPIFFE ID

@@ -28,6 +28,9 @@ class Settings:
             read from the comma-separated `TRUSTED_WORKLOADS` env var.
         policy_path: OPA data path queried for decisions.
         policy_timeout: seconds to wait for OPA before failing closed.
+        shadow_opa_url: optional second OPA (a candidate bundle) evaluated
+            alongside the live decision, never enforced (S40 shadow mode).
+        shadow_policy_path: data path on the shadow OPA (defaults to policy_path).
         redact_extra_keys: additional field names to redact in audit records.
     """
 
@@ -39,6 +42,8 @@ class Settings:
     trusted_workloads: tuple[str, ...] = field(default_factory=tuple)
     policy_path: str = "agentnhi/authz"
     policy_timeout: float = 3.0
+    shadow_opa_url: str = ""
+    shadow_policy_path: str = ""
     redact_extra_keys: tuple[str, ...] = field(default_factory=tuple)
 
     # -- derived ---------------------------------------------------------------
@@ -62,6 +67,8 @@ class Settings:
             audience=os.environ.get("TOKEN_AUDIENCE", ""),
             trusted_workload=os.environ.get("TRUSTED_WORKLOAD") or None,
             policy_path=os.environ.get("OPA_POLICY_PATH", "agentnhi/authz"),
+            shadow_opa_url=os.environ.get("OPA_SHADOW_URL", "").strip(),
+            shadow_policy_path=os.environ.get("OPA_SHADOW_POLICY_PATH", "").strip(),
         )
         extra = os.environ.get("REDACT_EXTRA_KEYS", "")
         values["redact_extra_keys"] = tuple(

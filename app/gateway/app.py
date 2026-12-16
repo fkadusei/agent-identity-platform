@@ -13,6 +13,7 @@ when a key is present).
 from __future__ import annotations
 
 import os
+import re
 import time
 from urllib.parse import urlparse
 
@@ -25,7 +26,7 @@ from pydantic import BaseModel
 from agentnhi import audit
 from app.common.telemetry import instrument_fastapi, setup_telemetry, span
 from app.gateway import metrics as gw_metrics
-from app.gateway.limits import estimate_tokens, limiter_from_env
+from app.gateway.limits import _parse_routes, estimate_tokens, limiter_from_env
 from app.gateway.redaction import redact_messages
 
 app = FastAPI(title="LLM gateway")
@@ -99,6 +100,25 @@ def healthz() -> dict:
     return {"ok": True, "provider": os.environ.get("LLM_PROVIDER", "ollama")}
 
 
+_SCOPE_RE = re.compile(r"^[A-Za-z0-9_.:-]{1,128}$")
+
+
+def _scope(value: str | None) -> str | None:
+    """Sanitise optional X-Tenant / X-Tool metadata (S41)."""
+    raw = (value or "").strip()
+    return raw if raw and _SCOPE_RE.match(raw) else None
+
+
+def _routed_model(default: str, tenant: str | None, tool: str | None) -> str:
+    """Pick the model for this request from LLM_ROUTES (tool first, then tenant)."""
+    routes = _parse_routes(os.environ.get("LLM_ROUTES", ""))
+    if tool and f"tool:{tool}" in routes:
+        return routes[f"tool:{tool}"]
+    if tenant and f"tenant:{tenant}" in routes:
+        return routes[f"tenant:{tenant}"]
+    return default
+
+
 def _model_route() -> str:
     """Is the configured model local to this cluster, or a cloud provider?
 
@@ -131,12 +151,23 @@ def route(authorization: str | None = Header(default=None)) -> dict:
 
 
 @app.post("/v1/chat/completions")
-def chat(req: ChatRequest, authorization: str | None = Header(default=None)) -> dict:
+def chat(
+    req: ChatRequest,
+    authorization: str | None = Header(default=None),
+    x_tenant: str | None = Header(default=None, alias="X-Tenant"),
+    x_tool: str | None = Header(default=None, alias="X-Tool"),
+) -> dict:
     caller = caller_id(authorization)
     provider = os.environ.get("LLM_PROVIDER", "ollama")
+    # Optional attribution from the agent (S41): tenant and the tool path this
+    # model call belongs to. The caller is already proved as the agent's SVID;
+    # metadata only selects a budget/routing rule, never an authorization.
+    tenant = _scope(x_tenant)
+    tool = _scope(x_tool)
 
-    # Rate and cost limits, keyed on the proven caller identity.
-    decision = LIMITER.check(caller)
+    # Rate and cost limits, keyed on the proven caller identity, and optionally
+    # on the tenant/tool budgets.
+    decision = LIMITER.check(caller, tenant=tenant, tool=tool)
     if not decision.allowed:
         gw_metrics.REQUESTS.labels(provider=provider, result="limited").inc()
         audit("llm.limited", caller=caller, reason=decision.reason)
@@ -156,7 +187,19 @@ def chat(req: ChatRequest, authorization: str | None = Header(default=None)) -> 
         # empty `model` and let the provider return an opaque error (S17).
         gw_metrics.REQUESTS.labels(provider=provider, result="error").inc()
         raise HTTPException(status_code=500, detail="no model configured: set LLM_MODEL")
-    audit("llm.call", provider=provider, model=model, messages=len(req.messages), caller=caller)
+    routed = _routed_model(model, tenant, tool)
+    if routed != model:
+        audit("llm.routed", caller=caller, tenant=tenant or "", tool=tool or "", model_from=model, model_to=routed)
+        model = routed
+    audit(
+        "llm.call",
+        provider=provider,
+        model=model,
+        messages=len(req.messages),
+        caller=caller,
+        tenant=tenant or "",
+        tool=tool or "",
+    )
 
     if provider == "ollama":
         prompt = "\n".join(str(m.get("content", "")) for m in req.messages)
@@ -187,7 +230,7 @@ def chat(req: ChatRequest, authorization: str | None = Header(default=None)) -> 
         # handing the caller an empty string.
         content = body.get("response") or body.get("thinking", "")
         tokens = estimate_tokens(prompt) + estimate_tokens(content)
-        LIMITER.charge(caller, tokens)
+        LIMITER.charge(caller, tokens, tenant=tenant, tool=tool)
         gw_metrics.TOKENS.labels(provider=provider).inc(tokens)
         gw_metrics.REQUESTS.labels(provider=provider, result="ok").inc()
         return {"choices": [{"message": {"role": "assistant", "content": content}}]}
@@ -237,7 +280,7 @@ def chat(req: ChatRequest, authorization: str | None = Header(default=None)) -> 
     if usage is None:
         usage = sum(estimate_tokens(str(m.get("content", ""))) for m in req.messages)
     tokens = int(usage)
-    LIMITER.charge(caller, tokens)
+    LIMITER.charge(caller, tokens, tenant=tenant, tool=tool)
     gw_metrics.TOKENS.labels(provider=provider).inc(tokens)
     gw_metrics.REQUESTS.labels(provider=provider, result="ok").inc()
     return body

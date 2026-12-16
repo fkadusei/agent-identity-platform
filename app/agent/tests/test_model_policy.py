@@ -70,8 +70,9 @@ def test_an_allowed_route_reaches_the_model(monkeypatch):
     )
     called = {}
 
-    def fake_decide_tool(task, allowed, unavailable, observations=None):
+    def fake_decide_tool(task, allowed, unavailable, observations=None, **kwargs):
         called["task"] = task
+        called.update(kwargs)
         return {"tool": "crm.customer.read", "args": {}}
 
     monkeypatch.setattr("app.agent.live.decide_tool", fake_decide_tool)
@@ -80,6 +81,8 @@ def test_an_allowed_route_reaches_the_model(monkeypatch):
     out = deps.decide("read customer c-100")
     assert out["tool"] == "crm.customer.read"
     assert called["task"] == "read customer c-100"
+    assert called["tenant"] == "acme"
+    assert called["tool"] == "plan"
 
 
 def test_an_unknown_route_is_an_error_not_a_model_call(monkeypatch):
@@ -142,3 +145,35 @@ def test_an_unreachable_gateway_route_is_unknown(monkeypatch):
     monkeypatch.setattr("app.agent.llm._mtls_client", lambda: _Boom())
     monkeypatch.setattr("app.agent.llm._workload_token", lambda: "tok")
     assert agent_llm.gateway_route() is None
+
+
+def test_chat_sends_tenant_and_tool_metadata_to_the_gateway(monkeypatch):
+    seen: dict = {}
+
+    class _Resp:
+        status_code = 200
+
+        def raise_for_status(self):
+            pass
+
+        def json(self):
+            return {"choices": [{"message": {"role": "assistant", "content": "{}"}}]}
+
+    class _Client:
+        def post(self, url, json=None, headers=None, **kwargs):  # noqa: A002
+            seen.update(url=url, headers=headers, json=json)
+            return _Resp()
+
+        def close(self):
+            pass
+
+    monkeypatch.setenv("LLM_GATEWAY_URL", "https://gateway:8443")
+    monkeypatch.setattr("app.agent.llm._mtls_client", lambda: _Client())
+    monkeypatch.setattr("app.agent.llm._workload_token", lambda: "tok")
+
+    agent_llm._chat("hi", tenant="acme", tool="refunds.issue")
+    assert seen["headers"] == {
+        "Authorization": "Bearer tok",
+        "X-Tenant": "acme",
+        "X-Tool": "refunds.issue",
+    }

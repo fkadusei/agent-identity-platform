@@ -994,7 +994,7 @@ def resolve_identifiers(
   <div class="codeblock">
     <p class="cap">app/agent/llm.py — the three causes, and the refusal that is ours not the model's</p>
 <pre>try:
-    content = _chat(_prompt(task, tools, unavailable, observations))
+    content = _chat(_prompt(task, tools, unavailable, observations), **attribution)
 except Exception as exc:  # noqa: BLE001 - never block the run on the model
     audit("llm.fallback", cause="unreachable", reason=str(exc)[:200])
     return _no_tool(

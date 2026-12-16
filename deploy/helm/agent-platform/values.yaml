@@ -146,6 +146,8 @@ services:
         value: spiffe://acme.com/ns/agent-platform/sa/agent, spiffe://acme.com/ns/agent-platform/sa/agent-specialist
       - name: OPA_URL
         value: http://opa:8181
+      - name: OPA_SHADOW_URL
+        value: ""
       # Machine hops: SPIFFE, with the tools naming themselves (S7).
       - name: APPROVALS_URL
         value: https://api:8443
@@ -228,6 +230,12 @@ services:
         value: "60"
       - name: LLM_TOKEN_BUDGET_PER_DAY
         value: "200000"
+      - name: LLM_TENANT_BUDGETS
+        value: ""
+      - name: LLM_TOOL_BUDGETS
+        value: ""
+      - name: LLM_ROUTES
+        value: ""
       - name: LLM_API_KEY
         valueFrom:
           secretKeyRef: { name: llm-api-key, key: LLM_API_KEY, optional: true }
