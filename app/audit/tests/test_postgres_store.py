@@ -37,6 +37,7 @@ def store():
     store = PostgresAuditStore(URL)
     with connect(URL) as conn:
         conn.execute("DELETE FROM audit_events")
+        conn.execute("DELETE FROM audit_chain")
     return store
 
 
