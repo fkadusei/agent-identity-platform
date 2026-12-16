@@ -23,6 +23,7 @@ import json
 import threading
 from collections import deque
 
+from app.audit.chain import GENESIS_HASH, seal, verify_records
 from app.common.db import connect, database_configured, database_url
 
 _SCHEMA = """
@@ -34,11 +35,23 @@ CREATE TABLE IF NOT EXISTS audit_events (
     tenant   text NOT NULL DEFAULT '',
     tool     text,
     decision text,
-    record   jsonb NOT NULL
+    record   jsonb NOT NULL,
+    seq      bigint,
+    prev_hash text,
+    hash     text
 );
 CREATE INDEX IF NOT EXISTS audit_events_id_idx ON audit_events (id DESC);
 CREATE INDEX IF NOT EXISTS audit_events_tool_idx ON audit_events (tool);
 CREATE INDEX IF NOT EXISTS audit_events_tenant_idx ON audit_events (tenant);
+-- S39: hash chain per tenant.
+ALTER TABLE audit_events ADD COLUMN IF NOT EXISTS seq bigint;
+ALTER TABLE audit_events ADD COLUMN IF NOT EXISTS prev_hash text;
+ALTER TABLE audit_events ADD COLUMN IF NOT EXISTS hash text;
+CREATE TABLE IF NOT EXISTS audit_chain (
+    tenant text PRIMARY KEY,
+    seq    bigint NOT NULL DEFAULT 0,
+    hash   text NOT NULL DEFAULT ''
+);
 """
 
 # The in-memory ceiling. Postgres has no equivalent — durability is the point.
@@ -86,11 +99,36 @@ class AuditStore:
 
     def __init__(self, maxlen: int = MAX_IN_MEMORY) -> None:
         self._records: deque[dict] = deque(maxlen=maxlen)
+        self._heads: dict[str, tuple[int, str]] = {}
         self._lock = threading.Lock()
 
-    def append(self, record: dict) -> None:
+    def append(self, record: dict) -> dict:
         with self._lock:
-            self._records.appendleft(record)
+            tenant = str(record.get("tenant") or "")
+            seq, prev_hash = self._heads.get(tenant, (0, GENESIS_HASH))
+            sealed = seal(record, seq + 1, prev_hash)
+            self._records.appendleft(sealed)
+            self._heads[tenant] = (seq + 1, sealed["hash"])
+            return sealed
+
+    def _tenant_records(self, tenant: str) -> list[dict]:
+        with self._lock:
+            records = list(self._records)
+        # Oldest first for the chain.
+        return [
+            r for r in reversed(records) if str(r.get("tenant") or "") == tenant
+        ]
+
+    def verify(self, tenant: str) -> dict:
+        records = self._tenant_records(tenant)
+        result = verify_records(records, require_genesis=False)
+        result["from_seq"] = records[0]["seq"] if records else 0
+        result["truncated"] = bool(records and records[0]["seq"] > 1)
+        return result
+
+    def export(self, tenant: str, limit: int = 10_000) -> list[dict]:
+        records = self._tenant_records(tenant)
+        return records[-limit:]
 
     def query(
         self,
@@ -116,10 +154,46 @@ class PostgresAuditStore:
         # url=None means "use the PG* environment" (see app/common/db.py).
         self._url = url
         self.ensure_schema()
+        self._backfill_legacy()
 
     def ensure_schema(self) -> None:
         with connect(self._url) as conn:
             conn.execute(_SCHEMA)
+
+    def _backfill_legacy(self) -> None:
+        """Seal rows created before the chain existed (S39 migration).
+
+        Runs in one transaction and locks each tenant's chain row before
+        extending it, so a concurrent append cannot interleave.
+        """
+        with connect(self._url) as conn:
+            with conn.transaction():
+                rows = conn.execute(
+                    "SELECT id, record FROM audit_events WHERE hash IS NULL ORDER BY id"
+                ).fetchall()
+                for row_id, record in rows:
+                    tenant = str(record.get("tenant") or "")
+                    conn.execute(
+                        "INSERT INTO audit_chain (tenant, seq, hash) VALUES (%s, 0, %s) "
+                        "ON CONFLICT (tenant) DO NOTHING",
+                        (tenant, GENESIS_HASH),
+                    )
+                    head = conn.execute(
+                        "SELECT seq, hash FROM audit_chain WHERE tenant = %s FOR UPDATE",
+                        (tenant,),
+                    ).fetchone()
+                    seq = int(head[0]) + 1
+                    prev_hash = head[1] or GENESIS_HASH
+                    sealed = seal(record, seq, prev_hash)
+                    conn.execute(
+                        "UPDATE audit_events SET record = %s::jsonb, seq = %s, prev_hash = %s, "
+                        "hash = %s WHERE id = %s",
+                        (json.dumps(sealed, default=str), seq, prev_hash, sealed["hash"], row_id),
+                    )
+                    conn.execute(
+                        "UPDATE audit_chain SET seq = %s, hash = %s WHERE tenant = %s",
+                        (seq, sealed["hash"], tenant),
+                    )
 
     def _conn(self):
         """A connection with the schema ensured.
@@ -131,14 +205,68 @@ class PostgresAuditStore:
         conn.execute(_SCHEMA)
         return conn
 
-    def append(self, record: dict) -> None:
-        ts, event, sub, tenant, tool, decision = _columns(record)
+    def append(self, record: dict) -> dict:
+        tenant = str(record.get("tenant") or "")
         with self._conn() as conn:
-            conn.execute(
-                'INSERT INTO audit_events (ts, event, "sub", tenant, tool, decision, record) '
-                "VALUES (%s, %s, %s, %s, %s, %s, %s)",
-                (ts, event, sub, tenant, tool, decision, json.dumps(record, default=str)),
-            )
+            with conn.transaction():
+                conn.execute(
+                    "INSERT INTO audit_chain (tenant, seq, hash) VALUES (%s, 0, %s) "
+                    "ON CONFLICT (tenant) DO NOTHING",
+                    (tenant, GENESIS_HASH),
+                )
+                head = conn.execute(
+                    "SELECT seq, hash FROM audit_chain WHERE tenant = %s FOR UPDATE",
+                    (tenant,),
+                ).fetchone()
+                seq = int(head[0]) + 1
+                prev_hash = head[1] or GENESIS_HASH
+                sealed = seal(record, seq, prev_hash)
+                ts, event, sub, tenant_col, tool, decision = _columns(sealed)
+                conn.execute(
+                    'INSERT INTO audit_events (ts, event, "sub", tenant, tool, decision, record, '
+                    "seq, prev_hash, hash) VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s)",
+                    (
+                        ts,
+                        event,
+                        sub,
+                        tenant_col,
+                        tool,
+                        decision,
+                        json.dumps(sealed, default=str),
+                        seq,
+                        prev_hash,
+                        sealed["hash"],
+                    ),
+                )
+                conn.execute(
+                    "UPDATE audit_chain SET seq = %s, hash = %s WHERE tenant = %s",
+                    (seq, sealed["hash"], tenant),
+                )
+        return sealed
+
+    def _tenant_records(self, tenant: str) -> list[dict]:
+        with self._conn() as conn:
+            rows = conn.execute(
+                "SELECT record FROM audit_events WHERE tenant = %s "
+                "ORDER BY seq ASC NULLS LAST, id ASC",
+                (tenant,),
+            ).fetchall()
+        return [row[0] for row in rows]
+
+    def verify(self, tenant: str) -> dict:
+        records = self._tenant_records(tenant)
+        result = verify_records(records, require_genesis=True)
+        result["from_seq"] = records[0].get("seq") if records else 0
+        return result
+
+    def export(self, tenant: str, limit: int = 10_000) -> list[dict]:
+        with self._conn() as conn:
+            rows = conn.execute(
+                "SELECT record FROM audit_events WHERE tenant = %s "
+                "ORDER BY seq ASC NULLS LAST, id ASC LIMIT %s",
+                (tenant, limit),
+            ).fetchall()
+        return [row[0] for row in rows]
 
     def query(
         self,

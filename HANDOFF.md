@@ -34,7 +34,8 @@
   (X.509-SVID leaf keys stay EC P-256 until SPIRE supports P-384 leaves), and
   **S37** adds multi-agent delegation (a read-only specialist identity, policy
   scope, RFC 8693 actor chain), and **S38** makes approvals expire and can notify
-  reviewers by webhook. Done: **S1–S29, S31–S38**; reserved: **S30**.
+  reviewers by webhook), and **S39** seals audit records into a per-tenant hash
+  chain with verify + export. Done: **S1–S29, S31–S39**; reserved: **S30**.
 - **Repo:** `github.com/fkadusei/agent-identity-platform` — **public**, MIT.
 - **Last updated:** 2026-12-16
 
@@ -90,7 +91,7 @@ Then open **https://localhost:8443**. Demo users:
 ## Test everything
 
 ```sh
-.venv/bin/python -m pytest -q          # app: 317 passed (25 Postgres tests skip)
+.venv/bin/python -m pytest -q          # app: 334 passed (29 Postgres tests skip)
 sdk/.venv/bin/python -m pytest sdk -q  # SDK: 42 passed (quiet config: no summary line,
                                        #   so check the exit code or count the dots)
 docker run --rm -v "$PWD":/w -w /w openpolicyagent/opa:1.9.0 test policy/   # policy: 74 passed
@@ -150,7 +151,13 @@ End-to-end, on the cluster:
 - **Enrollment + role administration** — self-service signup (toggleable), admin
   user management via a least-privilege Keycloak service account, real login,
   server-side role enforcement (ADR-0011, `docs/enrollment-and-roles.md`).
-- **UI polish**, and the **operator guide** (`docs/operator-guide.md`).
+- **UI polish**, and the **operator guide** (`docs/operator-guide.
+
+**S39 is closed** — audit records are hash-chained per tenant (`seq`, `prev_hash`,
+`hash`); `GET /audit/verify` recomputes the chain and `GET /audit/export`
+(`jsonl`/`csv`) exports it oldest-first with the chain; Postgres uses a locked
+`audit_chain` head and backfills legacy rows; in-memory is bounded and reports
+truncation.md`).
 
 **Phase 3 — deploy and adoption.**
 - **Helm chart** (`deploy/helm/agent-platform`) — values-driven, ingress/TLS.
