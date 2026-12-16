@@ -1352,6 +1352,29 @@ not infrastructure. The live eval stays deliberately out of CI (S5).
   against `head_hash` kept outside the store (the verify response/export gives
   it); in-memory store is bounded to 500 records.
 
+## S40 — Policy shadow / dry-run mode — **done**
+
+- **What:** evaluate a candidate policy bundle alongside the live one without
+  enforcing it; record decision differences and never let the shadow affect the
+  live decision.
+- **Why:** a policy change should be observed against real traffic before it is
+  promoted; policy-lifecycle named shadow mode as the staging step but nothing
+  implemented it.
+- **Built:**
+  - SDK `Settings.shadow_opa_url` (`OPA_SHADOW_URL`) and
+    `shadow_policy_path` (`OPA_SHADOW_POLICY_PATH`); `PolicyClient.decide`
+    evaluates live as before, then asks the shadow OPA the same input; if the
+    decisions differ audits `policy.shadow_diff` with tool, agent, live/shadow
+    decisions + reasons + policy versions; a shadow error/unknown decision audits
+    `policy.shadow_unavailable`; the returned decision is always the live one.
+  - Tools manifest and Helm values expose `OPA_SHADOW_URL: ""` (unset by
+    default); policy-lifecycle documents building a candidate OPA and reading the
+    shadow diff audit events.
+- **Verified by:** SDK tests (live decision returned despite shadow diff; shadow
+  asked with same input; matching decision no diff; shadow unavailable never
+  changes live; alternate shadow policy path), app **334 passed / 29 skipped**,
+  SDK **46**, OPA **74/74**; semgrep clean; docs consistent.
+
 ## Not slices (documented limits)
 
 - **There is exactly one agent, by construction.** One workload, one SPIFFE ID

@@ -146,6 +146,8 @@ services:
         value: spiffe://acme.com/ns/agent-platform/sa/agent, spiffe://acme.com/ns/agent-platform/sa/agent-specialist
       - name: OPA_URL
         value: http://opa:8181
+      - name: OPA_SHADOW_URL
+        value: ""
       # Machine hops: SPIFFE, with the tools naming themselves (S7).
       - name: APPROVALS_URL
         value: https://api:8443
