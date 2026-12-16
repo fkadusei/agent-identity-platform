@@ -118,10 +118,33 @@ Note the division of labour: a case states the tools it needs, **not** the
 role → tool matrix. The matrix is tested where it lives
 (`policy/tests/authz_test.rego`), so the two cannot drift apart.
 
+## Nightly live evals (S45)
+
+The live evals are not in hosted PR CI (S5), but they should not be only
+something a person remembers to run before a release. `scripts/nightly-evals.sh`
+runs `python -m app.agent.evals --live --json` inside an agent pod, prints each
+case, writes a Markdown table to the GitHub step summary when run in Actions, and
+**fails when the pass count drops below `NIGHTLY_EVAL_MIN_PASS`** (default 5 of
+the 11 live cases; the small local model scores around the middle of the suite —
+the threshold is a regression tripwire, not a perfection bar).
+
+Two ways to schedule it:
+
+- **GitHub Actions** — `.github/workflows/nightly-evals.yml` runs at 03:17 UTC
+  (and `workflow_dispatch`) on a **self-hosted runner** with the labels
+  `self-hosted` and `agent-platform` on the machine hosting the kind cluster and
+  Ollama. Hosted runners cannot reach the local model, which is the point of the
+  local-first default. Override the threshold with the repository variable
+  `NIGHTLY_EVAL_MIN_PASS`.
+- **Local cron / launchd** — `./scripts/nightly-evals.sh` is self-contained (it
+  finds an agent pod, waits for it, runs the evals, enforces the threshold).
+
 ## What is still missing
 
 - **Output-side content checks** — nothing inspects the *content* the model
   returns (only its shape). Policy constrains the action; if the model produces a
   bad draft reply, that is a human-review question, not a policy one.
-- **A live eval in CI** — deliberately absent: it would need a model and would be
-  flaky. Run `--live` before a release instead.
+- **A live eval on hosted PR CI** — still deliberately absent: it would need a
+  model and would be flaky. The nightly workflow (S45) runs it on a self-hosted
+  runner with the real model, with a pass threshold, and `--live` can still be run
+  by hand before a release.

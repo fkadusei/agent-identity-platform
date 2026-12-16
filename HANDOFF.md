@@ -39,8 +39,8 @@
   **S41** adds gateway per-tenant/tool budgets and model routing, and **S42**
   reconciles the Keycloak realm's clients/mappers without deleting the realm,
   **S43** makes the SPIRE agent self-heal (SVID-chain probe + wiping
-  entrypoint), and **S44** adds Postgres backup + restore verification. Done:
-  **S1–S29, S31–S44**; reserved: **S30**.
+  entrypoint), **S44** adds Postgres backup + restore verification, and **S45**
+  adds nightly live evals. Done: **S1–S29, S31–S45**; reserved: **S30**.
 - **Repo:** `github.com/fkadusei/agent-identity-platform` — **public**, MIT.
 - **Last updated:** 2026-12-16
 
@@ -96,7 +96,7 @@ Then open **https://localhost:8443**. Demo users:
 ## Test everything
 
 ```sh
-.venv/bin/python -m pytest -q          # app: 347 passed (30 Postgres tests skip)
+.venv/bin/python -m pytest -q          # app: 348 passed (30 Postgres tests skip)
 sdk/.venv/bin/python -m pytest sdk -q  # SDK: 46 passed (quiet config: no summary line,
                                        #   so check the exit code or count the dots)
 docker run --rm -v "$PWD":/w -w /w openpolicyagent/opa:1.9.0 test policy/   # policy: 74 passed
@@ -191,7 +191,13 @@ and `agent-probe` (liveness/readiness: cached SVID present, not expiring within
 **S44 is closed** — `scripts/backup.sh` dumps `agent_platform`, `spire` and
 `keycloak` with a SHA-256 manifest; `scripts/restore-check.sh` restores into temp
 databases and compares every table's count + content digest, dropping the temps
-afterwards. Verified live (3 DBs / 114 tables matched; corrupted dump rejected).md`).
+afterwards. Verified live (3 DBs / 114 tables matched; corrupted dump rejected).
+
+**S45 is closed** — `evals.py --json` report; `scripts/nightly-evals.sh` runs
+live evals in an agent pod and enforces `NIGHTLY_EVAL_MIN_PASS` (default 5/11),
+writing a step summary; `.github/workflows/nightly-evals.yml` schedules it on a
+self-hosted runner labelled `self-hosted, agent-platform` (or run the script from
+cron/launchd).md`).
 
 **Phase 3 — deploy and adoption.**
 - **Helm chart** (`deploy/helm/agent-platform`) — values-driven, ingress/TLS.

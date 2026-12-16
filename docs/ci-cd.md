@@ -1,14 +1,16 @@
 # CI/CD
 
-Three workflows, in order: **CI** checks every change, **release** builds and
-signs the artifacts, and **deploy** puts them on a cluster — but only after a
-human approves. The last part is deliberate: the platform's whole point is that
-high-risk actions need a human decision, and shipping to production is one.
+Four workflows: **CI** checks every change, **release** builds and signs the
+artifacts, **deploy** puts them on a cluster — but only after a human approves —
+and **nightly-evals** asks the real local model how the agent is behaving. The
+approval gate is deliberate: the platform's whole point is that high-risk
+actions need a human decision, and shipping to production is one.
 
 ```
 push / PR ──▶ ci.yml        tests, SAST, secret scan, chart lint, web build
 tag v*    ──▶ release.yml   build + push + keyless-sign images, bundle, chart
 manual    ──▶ deploy.yml    ⏸ approval gate ▶ verify signatures ▶ helm upgrade ▶ smoke test
+nightly   ──▶ nightly-evals.yml (self-hosted runner) live evals ▶ threshold check
 ```
 
 ## 1. CI (`ci.yml`, `security.yml`)
@@ -66,6 +68,18 @@ until a reviewer decides. Same shape, different layer.
 Deploys to the same environment are serialized (`concurrency: deploy-<env>`), so
 two approvals cannot race.
 
+## 4. Nightly live evals (`nightly-evals.yml`)
+
+Scheduled at 03:17 UTC and runnable with `workflow_dispatch`. It runs
+`./scripts/nightly-evals.sh` on a **self-hosted runner** labelled `self-hosted`
+and `agent-platform`, on the machine that hosts the kind cluster and Ollama (the
+local model cannot be reached from a hosted runner). The script runs the live
+evals in an agent pod, writes the per-case table to the run summary and fails
+when fewer than `NIGHTLY_EVAL_MIN_PASS` (default 5 of 11; override as a repository
+variable) cases pass. Without a registered runner the scheduled job simply waits —
+run the script from cron or launchd instead if you prefer. See
+[`guardrails-and-evals.md`](guardrails-and-evals.md#nightly-live-evals-s45).
+
 ## One-time setup
 
 1. Create the environment(s) with **Required reviewers** and a `KUBECONFIG`
@@ -73,6 +87,9 @@ two approvals cannot race.
 2. Ensure the target cluster has a SPIRE agent and Keycloak reachable (see
    [`../deploy/helm/agent-platform/README.md`](../deploy/helm/agent-platform/README.md)).
 3. Tag a release (`git tag v0.1.0 && git push --tags`) to produce signed images.
+4. For nightly evals, register a self-hosted runner on the cluster host with the
+   labels `self-hosted` and `agent-platform` (or run
+   `./scripts/nightly-evals.sh` from cron).
 
 ## Rolling back
 

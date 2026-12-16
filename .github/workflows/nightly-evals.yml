@@ -1,0 +1,39 @@
+# =============================================================================
+# Nightly live evals (S45).
+#
+# The live evals ask the real local model how the agent behaves. They are
+# deliberately out of hosted PR CI (S5): they need a model and are
+# non-deterministic. This workflow runs them once a night (and on demand) on a
+# self-hosted runner on the machine that hosts the kind cluster and Ollama.
+#
+# One-time setup: register a self-hosted runner with the labels
+# `self-hosted` and `agent-platform` (Settings → Actions → Runners), or run
+# ./scripts/nightly-evals.sh from cron/launchd on that machine instead.
+#
+# Pass threshold defaults to 5 of 11 live cases; override with the repository
+# variable NIGHTLY_EVAL_MIN_PASS.
+# =============================================================================
+name: nightly-evals
+
+on:
+  schedule:
+    - cron: "17 3 * * *"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: nightly-evals
+  cancel-in-progress: false
+
+jobs:
+  live-evals:
+    runs-on: [self-hosted, agent-platform]
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7
+      - name: live evals (threshold checked)
+        env:
+          NIGHTLY_EVAL_MIN_PASS: ${{ vars.NIGHTLY_EVAL_MIN_PASS }}
+        run: ./scripts/nightly-evals.sh

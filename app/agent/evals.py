@@ -17,6 +17,7 @@ case here only states the tools it needs — it does not restate the matrix.
 """
 from __future__ import annotations
 
+import json
 import sys
 from dataclasses import dataclass
 
@@ -240,15 +241,32 @@ def run_live(cases: list[Case] = CASES) -> list[tuple[str, bool, str]]:
     return results
 
 
+def as_report(results: list[tuple[str, bool, str]], *, live: bool) -> dict:
+    """Machine-readable form for the nightly live-eval job (S45)."""
+    passed = sum(1 for _, ok, _ in results if ok)
+    return {
+        "mode": "live" if live else "stubbed",
+        "total": len(results),
+        "passed": passed,
+        "cases": [
+            {"name": name, "ok": ok, "detail": detail} for name, ok, detail in results
+        ],
+    }
+
+
 def main() -> int:
-    live = "--live" in sys.argv
+    args = sys.argv[1:]
+    live = "--live" in args
     results = run_live() if live else run_stubbed()
     mode = "live (the real model)" if live else "stubbed (no model)"
+    failed = sum(1 for _, ok, _ in results if not ok)
+    if "--json" in args:
+        # Prefixed on one line: the pod's audit events may print other JSON lines.
+        print("EVALS_JSON " + json.dumps(as_report(results, live=live), sort_keys=True))
+        return 1 if failed else 0
     print(f"evals — {mode}, {len(results)} cases\n")
-    failed = 0
     for name, ok, detail in results:
         print(f"  {'PASS' if ok else 'FAIL'}  {name:<52} {detail}")
-        failed += 0 if ok else 1
     print(f"\n{len(results) - failed}/{len(results)} passed")
     return 1 if failed else 0
 
