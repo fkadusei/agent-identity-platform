@@ -284,3 +284,90 @@ test_reason_is_always_a_single_string if {
 test_a_denied_role_gets_a_clear_reason if {
   reason == "denied: your role may not call refunds.issue" with input as for_role("read_only", "refunds.issue")
 }
+
+# --- model route (S27) -------------------------------------------------------
+# Local is always allowed for a scoped caller; a cloud model is denied when the
+# run has read PII, when the tenant is local-only, or for an untrusted/unscoped
+# caller. Unknown route -> deny (fail closed).
+model_input(route, tools) := object.union(base, {"route": route, "tools": tools})
+
+test_local_model_is_allowed if {
+  model_allowed == true with input as model_input("local", [])
+}
+
+test_local_model_is_allowed_even_after_pii if {
+  model_allowed == true with input as model_input("local", ["privacy.pii.read"])
+}
+
+test_local_model_is_allowed_for_a_local_only_tenant if {
+  model_allowed == true with input as object.union(model_input("local", []), {"tenant": "globex"})
+}
+
+test_cloud_model_is_allowed_for_acme_without_pii if {
+  model_allowed == true with input as model_input("cloud", ["tickets.read"])
+}
+
+test_cloud_model_is_denied_after_a_pii_read if {
+  model_allowed == false with input as model_input("cloud", ["privacy.pii.read"])
+}
+
+test_cloud_model_is_denied_for_a_local_only_tenant if {
+  model_allowed == false with input as object.union(model_input("cloud", []), {"tenant": "globex"})
+}
+
+test_cloud_model_is_denied_without_a_tenant if {
+  model_allowed == false with input as object.union(model_input("cloud", []), {"tenant": null})
+}
+
+test_cloud_model_is_denied_for_an_untrusted_agent if {
+  model_allowed == false with input as object.union(model_input("cloud", []), {"agent": ROGUE})
+}
+
+test_local_model_is_denied_for_an_untrusted_agent if {
+  model_allowed == false with input as object.union(model_input("local", []), {"agent": ROGUE})
+}
+
+test_local_model_is_denied_without_a_tenant if {
+  model_allowed == false with input as object.union(model_input("local", []), {"tenant": null})
+}
+
+test_an_unknown_or_missing_route_is_denied if {
+  model_allowed == false with input as model_input("something", [])
+  model_allowed == false with input as base
+}
+
+test_the_pii_refusal_names_personal_data if {
+  model_reason == "denied: this run has read personal data and may only continue on a local model" with input as model_input("cloud", ["privacy.pii.read"])
+}
+
+test_the_tenant_refusal_names_the_local_only_rule if {
+  model_reason == "denied: this tenant may only use a local model" with input as object.union(model_input("cloud", []), {"tenant": "globex"})
+}
+
+test_the_cloud_allowance_is_reported if {
+  model_decision == {"allowed": true, "reason": "allowed: cloud model"} with input as model_input("cloud", ["tickets.read"])
+}
+
+test_the_local_allowance_is_reported if {
+  model_decision == {"allowed": true, "reason": "allowed: local model"} with input as model_input("local", [])
+}
+
+# --- a JSON null tenant is not a tenant (fail closed) -----------------------
+# Found while adding S27: Python clients send None as JSON null, and Rego treats
+# null as a defined value, so a bare `input.tenant` guard let it through. The
+# old unscoped tests only removed the key.
+test_a_null_tenant_is_denied if {
+  decision == "deny" with input as object.union(base, {"tenant": null})
+}
+
+test_a_null_tenant_is_offered_nothing if {
+  tools_for_roles == set() with input as object.union(base, {"tenant": null})
+}
+
+test_an_empty_tenant_is_denied if {
+  decision == "deny" with input as object.union(base, {"tenant": ""})
+}
+
+test_an_empty_tenant_is_offered_nothing if {
+  tools_for_roles == set() with input as object.union(base, {"tenant": ""})
+}

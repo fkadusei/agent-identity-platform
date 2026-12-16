@@ -97,3 +97,39 @@ def refund_limits(opa_url: str, **kwargs) -> dict:
         "auto": _opa_get(opa_url, "agentnhi/authz/auto_refund_limit", **kwargs),
         "approval": _opa_get(opa_url, "agentnhi/authz/approval_refund_limit", **kwargs),
     }
+
+
+def model_decision(
+    opa_url: str,
+    *,
+    agent: str,
+    tenant: str | None,
+    tools: object,
+    route: str,
+    client: Any | None = None,
+    timeout: float = 3.0,
+) -> dict:
+    """May this run use the configured model route (S27, ADR-0013)?
+
+    `route` is what the gateway reports it is configured to use — ``"local"`` or
+    ``"cloud"``. The rule lives in policy (``model_decision``): local is always
+    allowed for a scoped caller; a cloud model is denied after a PII read, for a
+    local-only tenant or tool, and for an unscoped/untrusted caller.
+
+    Fails closed: any error (OPA unreachable, a malformed answer, a missing rule)
+    returns ``allowed=False`` with a clear reason — never an implicit allow.
+    """
+    result = _opa_post(
+        opa_url,
+        "agentnhi/authz/model_decision",
+        {"input": {"agent": agent, "tenant": tenant, "tools": list(tools or ()), "route": route}},
+        client=client,
+        timeout=timeout,
+    )
+    if isinstance(result, dict) and result.get("allowed") is True:
+        return {"allowed": True, "reason": str(result.get("reason", ""))}
+    reason = result.get("reason") if isinstance(result, dict) else None
+    return {
+        "allowed": False,
+        "reason": str(reason or "policy is unavailable — refusing to call a model"),
+    }

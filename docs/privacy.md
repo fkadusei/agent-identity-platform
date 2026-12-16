@@ -63,6 +63,16 @@ The control that would close the cloud case is a policy question, not a bug fix:
 **S17**, and it is not built. Until it is, the answer to "does personal data reach
 the model?" is: only the model you already chose, which is local by default.
 
+## Cloud models and personal data
+
+A run that has read PII may only continue on a **local** model. The rule is in
+policy (S27, ADR-0013): the gateway reports whether it is configured local or
+cloud, and the agent asks policy before every model call; a cloud model is denied
+after a `privacy.pii.read`, for the `globex` tenant (`local_only_tenants`) and for
+tools in `local_only_tools`. Local is always allowed for a scoped caller. See
+[`llm-gateway.md`](llm-gateway.md) for the rule and its residual (the agent is the
+one that asks policy; the gateway cannot see the tool).
+
 ## Refusals before the tool server
 
 The agent is only offered the tools your role may call (`allowed_tools()` from the

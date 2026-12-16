@@ -191,3 +191,31 @@ provider is **opt-in**, and the fine control — "this tenant or tool may only u
 local model" — belongs in **policy**, because the gateway cannot see which tool
 produced the prompt. The policy rule is left as future work, named rather than
 pretended.
+
+## Cloud and PII — the policy rule (S27, ADR-0013)
+
+A cloud provider is opt-in. When it is on, **policy decides whether a run may use
+it**, because the gateway sees a prompt, not the tool that produced it.
+
+- The gateway reports its route: `GET /v1/route` (mTLS + JWT-SVID) returns
+  `{"provider", "model", "route"}`; `route` is `local` for Ollama and the
+  in-cluster `provider-stub` (a `.svc` endpoint), and `cloud` for any other
+  OpenAI-compatible endpoint.
+- Before each model call the agent asks policy `model_decision` with
+  `{agent, tenant, tools, route}` — `tools` being the tools already called in the
+  run. The rule (`policy/authz.rego`): **local** is allowed for a scoped, trusted
+  caller; **cloud** is denied when the run has read a PII tool (`privacy.pii.read`),
+  when the tenant is in `local_only_tenants` (`globex`), or when a tool is in
+  `local_only_tools`. An unknown route, a missing/empty/`null` tenant, or an
+  untrusted agent is denied — fail closed.
+- A refusal ends the run `refused` with the policy's reason and records
+  `model.refused`; an unknown route is an error, not a model call.
+- To change what a tenant or tool may do, edit `local_only_tenants` /
+  `local_only_tools` in `policy/authz.rego`, add a test, and roll the bundle out
+  ([policy-lifecycle.md](policy-lifecycle.md)).
+
+**What it does not do:** the agent is the caller that asks policy — the gateway
+still cannot see the tool, and does not independently verify the tenant/PII
+context. The agent is trusted code in this model; a compromised agent could skip
+the check. The key still lives only in the gateway, and the route is operator
+configuration.

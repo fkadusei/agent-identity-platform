@@ -65,6 +65,34 @@ class LiveDeps:
         return {name: tool for name, tool in TOOLS.items() if name in allowed}
 
     def decide(self, task: str, observations: list[dict] | None = None) -> dict:
+        # Policy decides whether this run may use the configured model route
+        # (S27, ADR-0013). The gateway reports local vs cloud; the agent has the
+        # context the gateway cannot see (tenant and the tools already called),
+        # so it asks policy before every model call. Fail closed: an unknown route
+        # is an error, and a policy refusal is a refusal — never a quiet fallback.
+        from app.agent.llm import gateway_route
+        from app.common.policy import model_decision
+
+        route = gateway_route()
+        if route is None:
+            audit("llm.fallback", cause="unreachable", reason="gateway /v1/route unavailable")
+            return {
+                "tool": None,
+                "args": {},
+                "reason": "could not confirm the model route — nothing was executed",
+            }
+        tools = [str(o.get("tool") or "") for o in (observations or []) if o.get("tool")]
+        decision = model_decision(
+            self._settings.opa_url,
+            agent=self._agent_id,
+            tenant=self._tenant,
+            tools=tools,
+            route=route,
+        )
+        if not decision.get("allowed"):
+            reason = decision.get("reason") or "policy refused the model route — nothing was executed"
+            audit("model.refused", route=route, tenant=self._tenant, tools=",".join(tools), reason=reason)
+            return {"tool": None, "args": {}, "refused": True, "reason": reason}
         allowed = self.allowed_tools()
         # Tell the model what it may NOT use too, and refuse deterministically if
         # it asks for one of those (see decide_tool).
