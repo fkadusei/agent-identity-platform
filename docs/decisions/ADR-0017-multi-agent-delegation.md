@@ -51,9 +51,9 @@ into the exchange.
    secret, and proves itself with its own JWT-SVID.
 5. **Residual, named.** A specialist pod is not deployed by the default
    manifests; this slice enables and constrains the identity. An existing cluster
-   needs a realm re-import (delete the realm or the keycloak database, then
-   `setup.sh`) to gain the new Keycloak client, as with any realm-template change
-   (S2); the SPIRE entry and policy change land on the next `setup.sh`.
+   gains the new Keycloak client through realm reconciliation (S42,
+   `scripts/reconcile-realm.sh`, run by `setup.sh`); the SPIRE entry and policy
+   change also land on the next `setup.sh`.
 
 ## Consequences
 

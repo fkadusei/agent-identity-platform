@@ -132,11 +132,13 @@ login → token (roles) ─▶ agent ─▶ tool server ─▶ policy ─▶ all
 3. **A tenant's difference** — add it to `tenant_role_tools` in the same file.
    Two tests guard the data: an override may only name roles that exist, and only
    tools that are in the catalogue, so a typo cannot quietly remove access.
-4. Re-run `./scripts/setup.sh` (it rebuilds the policy bundle and re-renders the
-   realm template) and `./scripts/role-tools.sh` to see the new row. Note that the
-   realm import is non-destructive (S2): a change to `realm.json.tmpl` — a new
-   role, say — needs the realm deleted first, or the import skips it. See the
-   operator guide. A **policy** change is picked up by `setup.sh` alone.
+4. Re-run `./scripts/setup.sh` (it rebuilds the policy bundle, re-renders the
+   realm template and reconciles clients + mappers) and `./scripts/role-tools.sh`
+   to see the new row. A new **client** or client setting / mapper / secret is
+   reconciled into an existing realm by `./scripts/reconcile-realm.sh` (S42); a
+   new realm **role** or signing key is not, and still needs the realm re-import
+   (non-destructive `--override=false`, S2). See the operator guide. A **policy**
+   change is picked up by `setup.sh` alone.
 
 ## Notes
 

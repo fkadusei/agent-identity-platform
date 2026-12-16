@@ -1408,6 +1408,38 @@ not infrastructure. The live eval stays deliberately out of CI (S5).
   the trusted agent (same residual as S27's policy context); routing selects the
   model name on the same provider/egress route (no cross-provider routing).
 
+## S42 — Realm reconciliation (clients and mappers) — **done**
+
+- **What:** reconcile the live Keycloak realm's clients, protocol mappers and
+  client secrets with the rendered realm template on every `setup.sh` (and via
+  `scripts/reconcile-realm.sh`), without deleting the realm or enrolled users.
+- **Why:** the import Job is non-destructive (`--override=false`), so new clients
+  (S37's `agent-specialist`), updated mappers or rotated client secrets never
+  reached an existing realm until the realm/database was deleted. That was a
+  documented upgrade cliff.
+- **Built:**
+  - `app/api/realm_reconcile.py` — runs in the API pod (rendered realm JSON on
+    stdin), authenticates as the least-privilege `platform-admin` service account
+    (`manage-clients`); creates missing clients (with their mappers), updates
+    changed client settings/attributes/mappers and rotated secrets; compares only
+    template-specified keys (Keycloak-added mapper defaults do not churn);
+    idempotent; prints a JSON summary; leaves users, extra clients/mappers, realm
+    roles and key providers untouched.
+  - `scripts/reconcile-realm.sh` — host entry point (`kubectl exec -i deploy/api
+    -- python -m app.api.realm_reconcile`); `setup.sh` runs it after the services
+    are ready (step 9b) and fails loudly on an error.
+  - Docs: operator-guide reconcile section + rotated-secret troubleshooting,
+    roles-and-tools step, ADR-0016/0017 residual updated, backlog, HANDOFF.
+- **Verified on the running cluster:** first run created the missing
+  `agent-specialist` client (`clients_created: [spiffe://…/agent-specialist]`);
+  a second run returned four empty lists (idempotent); unit tests cover create,
+  update, mapper update, secret rotation, extra-default tolerance, no-op rerun;
+  app **347 passed / 30 skipped**, SDK **46**, OPA **74/74**; semgrep clean;
+  docs pages consistent.
+- **Residual, named:** realm roles and key providers (e.g. the S32 signing-key
+  change) are not reconciled and still need a realm re-import; extra
+  clients/mappers in the realm are not deleted.
+
 ## Not slices (documented limits)
 
 - **There is exactly one agent, by construction.** One workload, one SPIFFE ID

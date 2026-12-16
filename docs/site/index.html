@@ -1459,7 +1459,7 @@ tenant.                                            A second tenant's data is unr
     <b>The traps worth knowing before you operate it</b>
     Rotating a Keycloak client secret in <code>.env</code> does <b>not</b> reach an existing
     realm (the realm is imported once and preserved, which is what keeps enrolled accounts) —
-    delete the realm or the database and re-run. OPA reads its bundle at startup and the
+    delete the realm or the database and re-run — client/mapper changes are reconciled in place since S42. OPA reads its bundle at startup and the
     files are mounted with <code>subPath</code>, so a new revision needs a restart, which
     <code>setup.sh</code> does. And the access token lives five minutes, but the session does
     not: the UI renews it silently from a refresh token, and returns you to sign-in only when
@@ -1885,6 +1885,7 @@ thinking: '{"tool": "refunds.quote", "args": {} }'   ← correct, and ignored</p
       <tr><td>S39</td><td>Tamper-evident audit: per-tenant hash chain, verify endpoint, and JSONL/CSV export</td></tr>
       <tr><td>S40</td><td>Policy shadow / dry-run: evaluate a candidate bundle beside the live one and audit the differences</td></tr>
       <tr><td>S41</td><td>Gateway per-tenant/tool budgets and model routing: scope-keyed spend caps and tool/tenant-selected models</td></tr>
+      <tr><td>S42</td><td>Realm reconciliation: sync clients, mappers and client secrets from the template without deleting the realm</td></tr>
     </tbody>
   </table>
 

@@ -74,10 +74,12 @@ leaf is P-384 too.
   clean rebuild (`./stop.sh --delete && ./scripts/setup.sh`). An existing cluster
   must reset the SPIRE datastore/PVC, or wait out the SVID TTL, and restart the
   workloads so they fetch fresh SVIDs.
-- **Keycloak needs a realm re-import.** The import Job is `--override=false` so it
-  never overwrites an existing realm; changing the realm's signing key therefore
-  means deleting the realm (or the `keycloak` database) and re-running
-  `setup.sh`. This is the same trade-off S2 named for a rotated client secret.
+- **Keycloak needs a realm re-import for signing-key changes.** The import Job is
+  `--override=false` so it never overwrites an existing realm; changing the
+  realm's signing key therefore means deleting the realm (or the `keycloak`
+  database) and re-running `setup.sh`. Client, mapper and client-secret changes
+  are reconciled in place since S42 (`scripts/reconcile-realm.sh`); key providers
+  are not.
 - **Not post-quantum.** P-384 raises the classical bar; it does not resist a
   quantum adversary. The verifier allowlist is the one place a future ML-DSA
   algorithm would be added, and SPIRE/Keycloak support is the gate.

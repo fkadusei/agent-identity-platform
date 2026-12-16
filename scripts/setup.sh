@@ -555,6 +555,13 @@ kubectl -n $NS rollout status deploy/api deploy/tools deploy/agent deploy/gatewa
   --timeout=240s >/dev/null
 ok "api, tools, agent, gateway, sandbox, provider-stub ready"
 
+say "9b. Keycloak realm reconciliation"
+if reconcile_out=$(./scripts/reconcile-realm.sh 2>&1); then
+  ok "realm clients/mappers reconciled: $reconcile_out"
+else
+  die "realm reconciliation failed: $reconcile_out"
+fi
+
 # ---------------------------------------------------------------------------
 # The browser edge (S7b). Everything else here is workload-to-workload; this is
 # the one hop a *person* uses, and it carried user tokens in the clear: the
