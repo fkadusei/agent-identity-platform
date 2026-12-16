@@ -294,6 +294,29 @@ Every decision from then on reports the new revision (in the decision, the audit
 event, the trace span and OPA's decision logs). **Roll back** by re-applying the
 previous revision's bundle and restarting OPA.
 
+### Backup and restore verification (S44)
+
+```bash
+./scripts/backup.sh                  # dumps agent_platform, spire, keycloak -> backups/<timestamp>/
+./scripts/restore-check.sh           # fresh backup -> restore temp DBs -> compare every table
+./scripts/restore-check.sh backups/<timestamp>   # verify an existing backup
+```
+
+`backup.sh` runs `pg_dump` inside the Postgres pod and writes a `manifest.json`
+with the SHA-256 of each dump. `restore-check.sh` verifies those checksums,
+restores each dump into a **temporary database** on the same server, compares
+every user table's row count and content digest with the live database, then
+drops the temporary databases (always, including on failure). It exits non-zero
+on any missing/corrupt dump or any mismatch.
+
+What it covers: the logical backup/restore path for all three platform
+databases — approvals, audit (including its hash chain), checkpoints,
+revocations, LLM counters, the SPIRE registry, Keycloak users/roles/realm.
+**Residual:** it restores on the same Postgres server, so it does not test losing
+the server/host; for disaster recovery keep a copy off the host/PVC (a managed
+Postgres backup or the `backups/` directory copied elsewhere). Dumps are
+gitignored (`/backups/`).
+
 ### SPIRE agent self-healing (S43)
 
 A SPIRE agent caches its own SVID in `/run/spire/data/agent-data.json` (an
