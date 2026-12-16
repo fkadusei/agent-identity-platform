@@ -1440,6 +1440,35 @@ not infrastructure. The live eval stays deliberately out of CI (S5).
   change) are not reconciled and still need a realm re-import; extra
   clients/mappers in the realm are not deleted.
 
+## S43 — SPIRE agent self-healing — **done**
+
+- **What:** make the SPIRE agent recover by itself from a stale/missing cached
+  SVID instead of needing a manual pod delete (`repair-spire.sh`).
+- **Why:** the agent's cached SVID lives in an emptyDir that survives container
+  restarts; `spire-agent healthcheck` checks the socket, not the cached identity,
+  so after a CA rotation or lost attestation the agent could keep reporting
+  healthy while workloads got no SVID (the 2026-11-19 failure mode).
+- **Built:**
+  - `docker/spire-agent-tools/` — two small static Go binaries compiled into the
+    custom agent image (same Dockerfile/build): `agent-probe` (liveness +
+    readiness: socket exists, cached SVID present, not expiring within 1m, chains
+    to the current trust bundle) and `agent-entrypoint` (PID 1: wipes the data
+    dir and stale socket on every container start, then starts `spire-agent`).
+  - `docker/spire-agent.Dockerfile` builds/copies both and sets the entrypoint;
+    `deploy/kind/manifests/spire/spire-agent.yaml` probes use `agent-probe`.
+  - Also fixed `scripts/reconcile-realm.sh` to target `-c api` (no kubectl
+    "defaulted container" stderr noise in setup's summary).
+  - Docs: operator guide self-healing section + troubleshooting row, backlog,
+    HANDOFF.
+- **Verified by:** Go tests (entrypoint clears stale files; probe accepts a
+  valid SVID, rejects expired/soon-expiring, wrong CA bundle, missing socket,
+  missing data); app **347 passed / 30 skipped**, SDK **46**, OPA **74/74**;
+  semgrep clean; docs consistent; live on kind after rebuild: agent pods ready
+  under the new probe and entrypoint (probe exit 0 inside the pod).
+- **Residual, named:** the probe trusts the mounted bundle file and clock (no
+  live server call); a server outage longer than the SVID TTL makes the agent
+  restart-loop (with clean data dir) until the server returns.
+
 ## Not slices (documented limits)
 
 - **There is exactly one agent, by construction.** One workload, one SPIFFE ID
