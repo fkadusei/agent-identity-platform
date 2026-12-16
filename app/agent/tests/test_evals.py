@@ -1,7 +1,7 @@
 """The evaluation suite, run stubbed so CI covers the pipeline without a model."""
 from __future__ import annotations
 
-from app.agent.evals import run_stubbed
+from app.agent.evals import as_report, run_stubbed
 
 
 def test_every_case_passes():
@@ -38,3 +38,10 @@ def test_the_suite_covers_the_invented_identifier():
     # an approval. The case is what keeps that from coming back (S20).
     names = {name for name, _, _ in run_stubbed()}
     assert "an identifier the model never saw is asked for" in names
+
+
+def test_the_json_report_has_the_nightly_fields():
+    report = as_report(run_stubbed(), live=False)
+    assert report["mode"] == "stubbed"
+    assert report["total"] == report["passed"] == len(report["cases"])
+    assert {"name", "ok", "detail"} <= set(report["cases"][0])

@@ -1494,6 +1494,33 @@ not infrastructure. The live eval stays deliberately out of CI (S5).
   logical dump/restore and data round trip, not host-loss DR); offsite/off-PVC
   copies are an operator deployment choice.
 
+## S45 — Nightly live evals — **done**
+
+- **What:** run the live evals against the real model on a nightly schedule and
+  fail when the score drops below a threshold.
+- **Why:** live evals were out of hosted CI (S5) and only ran when someone
+  remembered; a regression in model/agent behaviour should be noticed nightly.
+- **Built:**
+  - `app/agent/evals.py` — `as_report(results, live=...)` and `--json` output
+    (one `EVALS_JSON {…}` line; the pod's audit events may print other JSON), used
+    by the nightly script; stubbed output/exit unchanged.
+  - `scripts/nightly-evals.sh` — finds a ready agent pod, runs
+    `python -m app.agent.evals --live --json` in it, prints per-case results,
+    writes a Markdown table to `$GITHUB_STEP_SUMMARY`, fails when passed <
+    `NIGHTLY_EVAL_MIN_PASS` (default 5 of 11 live cases); self-contained for
+    cron/launchd.
+  - `.github/workflows/nightly-evals.yml` — schedule 03:17 UTC +
+    `workflow_dispatch`, least-privilege, runs on a self-hosted runner labelled
+    `self-hosted, agent-platform` on the cluster/Ollama host (hosted runners
+    cannot reach the local model); threshold overridable via repo variable.
+  - Docs: guardrails-and-evals nightly section + "still missing" updated, ci-cd
+    workflow 4 + one-time runner setup, backlog, HANDOFF.
+- **Verified by:** evals JSON-report unit test; app **348 passed / 30 skipped**,
+  SDK **46**, OPA **74/74**; semgrep clean; docs consistent; live run of
+  `./scripts/nightly-evals.sh` on kind after rebuild (threshold checked).
+- **Residual, named:** the schedule needs a self-hosted runner (or local cron);
+  a hosted-runner live eval remains deliberately absent because the model is local.
+
 ## Not slices (documented limits)
 
 - **There is exactly one agent, by construction.** One workload, one SPIFFE ID
