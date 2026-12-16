@@ -2,12 +2,17 @@
 from __future__ import annotations
 
 from fastapi.testclient import TestClient
+from prometheus_client import REGISTRY
 
 import app.gateway.app as gw
 from app.gateway.app import app
-from app.gateway.limits import Limiter
+from app.gateway.limits import Decision, Limiter
 
 CALLER = "spiffe://acme.com/ns/agent-platform/sa/agent"
+
+
+def _count(name: str, **labels) -> float:
+    return REGISTRY.get_sample_value(name, labels) or 0.0
 
 
 class _Response:
@@ -316,6 +321,7 @@ def test_a_cloud_prompt_is_redacted_before_egress(monkeypatch):
     audited: list = []
     monkeypatch.setattr(gw, "audit", lambda event, **kw: audited.append(event))
 
+    redacted_before = _count("agent_platform_gateway_redacted_messages_total")
     content = (
         'Task: "refund alice@example.com on +15551234567" '
         '{"email": "alice@example.com", "name": "Alice Example", "created_at": "2024-03-01"} '
@@ -336,6 +342,7 @@ def test_a_cloud_prompt_is_redacted_before_egress(monkeypatch):
     assert "[REDACTED:pii]" in sent
     assert "[REDACTED:jwt]" in sent
     assert "llm.redacted" in audited
+    assert _count("agent_platform_gateway_redacted_messages_total") == redacted_before + 1
 
 
 def test_a_local_prompt_is_not_redacted(monkeypatch):
@@ -357,3 +364,88 @@ def test_a_local_prompt_is_not_redacted(monkeypatch):
     )
     assert resp.status_code == 200
     assert "alice@example.com" in calls["json"]["prompt"]
+
+
+# --- gateway metrics and scrape endpoint (S35) --------------------------------
+
+
+def test_an_ok_call_counts_requests_tokens_and_latency(monkeypatch):
+    def fake_post(url, json=None, **kwargs):  # noqa: A002
+        return _Response({"response": "hello there", "usage": {"total_tokens": 12}})
+
+    _as_caller(monkeypatch)
+    monkeypatch.setattr(gw.httpx, "post", fake_post)
+    monkeypatch.setenv("LLM_PROVIDER", "ollama")
+    monkeypatch.setenv("OLLAMA_MODEL", "llama3.2:3b")
+    before_ok = _count("agent_platform_gateway_requests_total", provider="ollama", result="ok")
+    before_tokens = _count("agent_platform_gateway_tokens_total", provider="ollama")
+
+    resp = TestClient(app).post(
+        "/v1/chat/completions",
+        headers={"Authorization": "Bearer x"},
+        json={"messages": [{"role": "user", "content": "hi"}]},
+    )
+    assert resp.status_code == 200
+    assert _count("agent_platform_gateway_requests_total", provider="ollama", result="ok") == before_ok + 1
+    assert _count("agent_platform_gateway_tokens_total", provider="ollama") > before_tokens
+
+
+def test_a_limited_call_is_counted(monkeypatch):
+    class _Refuse:
+        def check(self, caller):
+            return Decision(False, "rate limit reached (1 requests/minute)", retry_after=10)
+
+        def charge(self, caller, tokens):
+            pass
+
+    _as_caller(monkeypatch)
+    monkeypatch.setattr(gw, "LIMITER", _Refuse())
+    monkeypatch.setenv("LLM_PROVIDER", "ollama")
+    before = _count("agent_platform_gateway_requests_total", provider="ollama", result="limited")
+
+    resp = TestClient(app).post(
+        "/v1/chat/completions",
+        headers={"Authorization": "Bearer x"},
+        json={"messages": [{"role": "user", "content": "hi"}]},
+    )
+    assert resp.status_code == 429
+    assert _count("agent_platform_gateway_requests_total", provider="ollama", result="limited") == before + 1
+
+
+def test_a_provider_failure_is_counted(monkeypatch):
+    def fake_post(url, **kwargs):  # noqa: A002
+        raise RuntimeError("provider down")
+
+    _as_caller(monkeypatch)
+    monkeypatch.setattr(gw.httpx, "post", fake_post)
+    monkeypatch.setenv("LLM_PROVIDER", "ollama")
+    before = _count("agent_platform_gateway_requests_total", provider="ollama", result="error")
+
+    resp = TestClient(app, raise_server_exceptions=False).post(
+        "/v1/chat/completions",
+        headers={"Authorization": "Bearer x"},
+        json={"messages": [{"role": "user", "content": "hi"}]},
+    )
+    assert resp.status_code == 500
+    assert _count("agent_platform_gateway_requests_total", provider="ollama", result="error") == before + 1
+
+
+def test_the_health_listener_exposes_the_gateway_metrics(monkeypatch):
+    from app.common.server import health_app
+
+    _as_caller(monkeypatch)
+    monkeypatch.setattr(gw.httpx, "post", lambda url, **kw: _Response({"response": "ok"}))
+    monkeypatch.setenv("LLM_PROVIDER", "ollama")
+    TestClient(app).post(
+        "/v1/chat/completions",
+        headers={"Authorization": "Bearer x"},
+        json={"messages": [{"role": "user", "content": "hi"}]},
+    )
+
+    client = TestClient(health_app())
+    text = client.get("/metrics").text
+    assert 'agent_platform_gateway_requests_total{provider="ollama",result="ok"}' in text
+    assert "agent_platform_gateway_tokens_total" in text
+    assert "agent_platform_gateway_request_seconds_bucket" in text
+    # Still not a way into the gateway itself.
+    assert client.post("/v1/chat/completions", json={}).status_code == 404

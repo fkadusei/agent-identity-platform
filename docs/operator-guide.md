@@ -342,9 +342,10 @@ deploy/gateway`; a client without a valid SVID cannot even connect.
   a terminating one — is still serving, and "it works on kind" then means nothing.
 - **Transport** — `./scripts/tls-check.sh` reports every in-cluster edge and fails if any is not mTLS (see [`tls.md`](tls.md)).
 - **Redundancy** — `./scripts/ha-check.sh` shows the replicas' spread and the PodDisruptionBudgets, then evicts a replica to prove the service survives (see [`ha.md`](ha.md)).
-- **Metrics** — Prometheus scrapes the API (`/metrics`), the collector, OPA,
-  kube-state-metrics and Alertmanager. Platform counters: logins, policy decisions
-  (from the audit stream), approval backlog, request rates.
+- **Metrics** — Prometheus scrapes the API and gateway (`/metrics`, per pod), the
+  collector, OPA, kube-state-metrics and Alertmanager. Platform counters: logins,
+  policy decisions (from the audit stream), approval backlog, request rates; gateway
+  counters: model requests by outcome, tokens, provider latency, redactions.
 - **Alerts** — Prometheus sends its rules to Alertmanager (`kubectl -n agent-platform
   port-forward svc/alertmanager 9093:9093`); the default receivers are placeholders
   (visible in the UI/API) until a webhook/Slack/PagerDuty receiver is set in the

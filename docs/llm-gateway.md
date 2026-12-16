@@ -76,6 +76,27 @@ stale count. Old rows are cleaned up opportunistically.
   charges; two calls in flight together can slightly exceed the budget. It is a
   spend guard, not an accounting ledger.
 
+## Metrics
+
+The gateway exposes Prometheus counters on its plaintext health listener
+(`/metrics` on `8081`, alongside `/healthz` — started only after its SVID is
+loaded, and never the model endpoint):
+
+| Metric | Meaning |
+| --- | --- |
+| `agent_platform_gateway_requests_total{provider,result}` | chat requests by outcome (`ok`, `limited`, `error`) |
+| `agent_platform_gateway_tokens_total{provider}` | model tokens charged (provider usage, else the estimate) |
+| `agent_platform_gateway_request_seconds{provider}` | provider call latency |
+| `agent_platform_gateway_redacted_messages_total` | messages masked before cloud egress (S33) |
+
+Prometheus scrapes it **per pod** (its counters are per-process — like the API's,
+a Service target would round-robin and make `rate()` noise), via the `gateway` job
+in `deploy/kind/manifests/observability/prometheus.yaml`; the Helm chart scrapes
+`gateway:8081` through a `metrics` Service port. Labels are bounded: there is no
+caller label (the durable per-caller spend lives in Postgres,
+`app/gateway/limits.py`), and no prompt or identity content is ever exported as a
+metric.
+
 ## Choosing a model — local, hosted, or none
 
 The model is named in exactly one place, and choosing it never touches a manifest

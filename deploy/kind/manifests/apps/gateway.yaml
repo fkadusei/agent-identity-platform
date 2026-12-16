@@ -118,7 +118,8 @@ spec:
                   optional: true
           ports:
             - containerPort: 8443
-            # Liveness only, and only /healthz — see the probes below and S16.
+            # Plaintext listener: liveness (/healthz) and the read-only Prometheus
+            # scrape endpoint (/metrics) — and nothing else (S16, S35).
             - name: healthz
               containerPort: 8081
           securityContext:
@@ -139,8 +140,8 @@ spec:
           # SVID to present. Probing the socket instead only proves *something*
           # accepted the connection — a hung process still does, because the kernel
           # completes the handshake — and a restart policy only restarts a process
-          # that *exits*. So the gateway serves liveness (and nothing else) in the
-          # clear, on its own port, started after the SVID is loaded (S16).
+          # that *exits*. So the gateway serves liveness and read-only metrics in
+          # the clear, on its own port, started after the SVID is loaded (S16, S35).
           readinessProbe:
             httpGet:
               path: /healthz

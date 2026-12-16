@@ -1,10 +1,14 @@
 # Prometheus — scrapes the platform's metrics and serves the Grafana datasource.
 #
-# It scrapes three targets:
+# It scrapes:
 #   api             the platform counters (/metrics): logins, policy decisions
 #                   (from the audit stream), approval backlog, request rates
+#   gateway         model requests, tokens, provider latency, redactions
+#                   (its plaintext health listener, per pod, like the api)
 #   otel-collector  span export health
 #   opa             Go runtime metrics
+#   kube-state-metrics  pod/deployment/daemonset state (crash-loops, SPIRE ready)
+#   alertmanager    alert routing health
 #   kube-state-metrics  pod/deployment/daemonset state (crash-loops, SPIRE ready)
 #   alertmanager    alert routing health
 #
@@ -71,6 +75,24 @@ data:
           - source_labels: [__meta_kubernetes_pod_ip]
             regex: (.+)
             replacement: "${1}:8080"
+            target_label: __address__
+          - source_labels: [__meta_kubernetes_namespace]
+            target_label: namespace
+          - source_labels: [__meta_kubernetes_pod_name]
+            target_label: pod
+      - job_name: gateway
+        metrics_path: /metrics
+        kubernetes_sd_configs:
+          - role: pod
+            namespaces:
+              names: [agent-platform]
+        relabel_configs:
+          - source_labels: [__meta_kubernetes_pod_label_app]
+            action: keep
+            regex: gateway
+          - source_labels: [__meta_kubernetes_pod_ip]
+            regex: (.+)
+            replacement: "${1}:8081"
             target_label: __address__
           - source_labels: [__meta_kubernetes_namespace]
             target_label: namespace
