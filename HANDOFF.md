@@ -38,8 +38,9 @@
   chain with verify + export), and **S40** adds policy shadow / dry-run mode.
   **S41** adds gateway per-tenant/tool budgets and model routing, and **S42**
   reconciles the Keycloak realm's clients/mappers without deleting the realm,
-  and **S43** makes the SPIRE agent self-heal (SVID-chain probe + wiping
-  entrypoint). Done: **S1–S29, S31–S43**; reserved: **S30**.
+  **S43** makes the SPIRE agent self-heal (SVID-chain probe + wiping
+  entrypoint), and **S44** adds Postgres backup + restore verification. Done:
+  **S1–S29, S31–S44**; reserved: **S30**.
 - **Repo:** `github.com/fkadusei/agent-identity-platform` — **public**, MIT.
 - **Last updated:** 2026-12-16
 
@@ -185,7 +186,12 @@ second run no-op). Realm roles and key providers still need a re-import.
 emptyDir data dir + stale socket on every container start, then starts the agent)
 and `agent-probe` (liveness/readiness: cached SVID present, not expiring within
 1m, chains to the current bundle), replacing `spire-agent healthcheck`;
-`scripts/reconcile-realm.sh` now targets `-c api`.md`).
+`scripts/reconcile-realm.sh` now targets `-c api`.
+
+**S44 is closed** — `scripts/backup.sh` dumps `agent_platform`, `spire` and
+`keycloak` with a SHA-256 manifest; `scripts/restore-check.sh` restores into temp
+databases and compares every table's count + content digest, dropping the temps
+afterwards. Verified live (3 DBs / 114 tables matched; corrupted dump rejected).md`).
 
 **Phase 3 — deploy and adoption.**
 - **Helm chart** (`deploy/helm/agent-platform`) — values-driven, ingress/TLS.

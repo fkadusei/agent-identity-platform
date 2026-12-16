@@ -1469,6 +1469,31 @@ not infrastructure. The live eval stays deliberately out of CI (S5).
   live server call); a server outage longer than the SVID TTL makes the agent
   restart-loop (with clean data dir) until the server returns.
 
+## S44 — Backup and restore verification — **done**
+
+- **What:** a repeatable logical backup of the platform's Postgres state and a
+  restore check that proves the backup restores and matches the source.
+- **Why:** the platform keeps approvals, audit (hash chain), checkpoints,
+  revocations, LLM counters, the SPIRE registry and Keycloak users/realm in
+  Postgres; there was no backup or restore verification path.
+- **Built:**
+  - `scripts/backup.sh` — `pg_dump` of `agent_platform`, `spire`, `keycloak`
+    (no owner/privileges) to `backups/<UTC timestamp>/`, with `manifest.json`
+    (git revision, per-dump SHA-256 and size); refuses an empty dump; `/backups/`
+    is gitignored.
+  - `scripts/restore-check.sh` — takes a backup dir or takes a fresh backup;
+    verifies manifest checksums; restores each dump into a temporary database on
+    the same Postgres server; compares every user table's row count and content
+    MD5 against the live database; always drops the temp databases; exits
+    non-zero on any mismatch/missing/corrupt dump.
+  - Docs: operator-guide section, data-stores note, backlog, HANDOFF.
+- **Verified live on kind:** `./scripts/restore-check.sh` restored 3 databases
+  (114 tables) and all matched; corrupting a dump made it fail with a checksum
+  mismatch; a fresh run also verified the manifest path.
+- **Residual, named:** restore is on the same Postgres server (validates the
+  logical dump/restore and data round trip, not host-loss DR); offsite/off-PVC
+  copies are an operator deployment choice.
+
 ## Not slices (documented limits)
 
 - **There is exactly one agent, by construction.** One workload, one SPIFFE ID

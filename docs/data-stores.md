@@ -160,3 +160,14 @@ service, operator, or an external cluster).
 - The agent's checkpointer pool is sized `min_size=1, max_size=5`. That is demo
   scale; size it against the database's connection budget in production (and put a
   pooler in front).
+
+
+## Backup and restore verification (S44)
+
+`./scripts/backup.sh` takes a logical `pg_dump` of all three databases
+(`agent_platform`, `spire`, `keycloak`) with a SHA-256 manifest; `./scripts/restore-check.sh`
+restores them into temporary databases and compares every table (row count +
+content digest) with the live data before dropping the temp databases. See
+[`operator-guide.md`](operator-guide.md#backup-and-restore-verification-s44).
+It verifies logical restore on the same server, not host-loss DR — keep a copy
+off the PVC for that.
