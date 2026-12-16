@@ -147,7 +147,7 @@ spec:
           livenessProbe:
             exec:
               command: ["/opt/spire/bin/agent-probe"]
-            initialDelaySeconds: 20
+            initialDelaySeconds: 60
             periodSeconds: 15
             timeoutSeconds: 5
             failureThreshold: 3

@@ -15,11 +15,13 @@ import (
 	"os/signal"
 	"path/filepath"
 	"syscall"
+	"time"
 )
 
 const (
 	defaultDataDir = "/run/spire/data"
 	defaultSocket  = "/run/spire/sockets/agent.sock"
+	defaultBundle  = "/run/spire/bundle/bundle.crt"
 	agentBinary    = "/opt/spire/bin/spire-agent"
 )
 
@@ -49,9 +51,29 @@ func clearDataDir(dir string) error {
 	return nil
 }
 
+// waitForFile waits up to timeout for path to exist. At cluster bring-up the
+// server republishes the trust-bundle ConfigMap a few seconds after the agent
+// pod starts; waiting here avoids a crash loop while that lands.
+func waitForFile(path string, timeout time.Duration) bool {
+	deadline := time.Now().Add(timeout)
+	for {
+		if _, err := os.Stat(path); err == nil {
+			return true
+		}
+		if time.Now().After(deadline) {
+			return false
+		}
+		time.Sleep(time.Second)
+	}
+}
+
 func main() {
 	dataDir := envOr("SPIRE_DATA_DIR", defaultDataDir)
 	socket := envOr("SPIRE_SOCKET_PATH", defaultSocket)
+	bundle := envOr("SPIRE_BUNDLE_PATH", defaultBundle)
+	if !waitForFile(bundle, 90*time.Second) {
+		log.Printf("agent-entrypoint: waiting for trust bundle %s timed out; starting agent anyway", bundle)
+	}
 	if err := clearDataDir(dataDir); err != nil {
 		log.Fatalf("agent-entrypoint: clear %s: %v", dataDir, err)
 	}

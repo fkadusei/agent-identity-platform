@@ -306,9 +306,10 @@ served — that was the 2026-11-19 outage, which needed a manual pod delete
   API socket exists, the cached agent SVID is present and not expiring within a
   minute, and it chains to the current `/run/spire/bundle/bundle.crt`. A failure
   marks the pod not-ready and (after three failures) restarts the container.
-- `agent-entrypoint` runs as PID 1: on every container start it clears the data
-  directory and any stale socket, then starts `spire-agent` (forwarding signals), so a restart
-  re-attests from scratch instead of reusing the stale state.
+- `agent-entrypoint` runs as PID 1: on every container start it waits briefly for
+  the trust-bundle ConfigMap to land (up to 90s at bring-up), clears the data
+  directory and any stale socket, then starts `spire-agent` (forwarding signals),
+  so a restart re-attests from scratch instead of reusing the stale state.
 
 `SpireAgentNotReady` and `PodCrashLooping` alerts (S34) watch the same thing
 from outside. `repair-spire.sh` is still there for the app tier and for forcing
