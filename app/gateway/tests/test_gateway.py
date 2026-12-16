@@ -296,3 +296,64 @@ def test_route_is_cloud_for_an_external_provider(monkeypatch):
     monkeypatch.setenv("LLM_MODEL", "gpt-4o-mini")
     body = TestClient(app).get("/v1/route", headers={"Authorization": "Bearer x"}).json()
     assert body["route"] == "cloud"
+
+
+# --- redaction before egress (T8, S33) ---------------------------------------
+
+
+def test_a_cloud_prompt_is_redacted_before_egress(monkeypatch):
+    calls: dict = {}
+
+    def fake_post(url, json=None, headers=None, **kwargs):  # noqa: A002
+        calls["json"] = json
+        return _Response({"choices": [{"message": {"role": "assistant", "content": "{}"}}]})
+
+    _as_caller(monkeypatch)
+    monkeypatch.setattr(gw.httpx, "post", fake_post)
+    monkeypatch.setenv("LLM_PROVIDER", "openai-compatible")
+    monkeypatch.setenv("LLM_BASE_URL", "https://api.openai.com/v1")
+    monkeypatch.setenv("LLM_MODEL", "gpt-4o-mini")
+    audited: list = []
+    monkeypatch.setattr(gw, "audit", lambda event, **kw: audited.append(event))
+
+    content = (
+        'Task: "refund alice@example.com on +15551234567" '
+        '{"email": "alice@example.com", "name": "Alice Example", "created_at": "2024-03-01"} '
+        "token eyJaaaaaaaa.bbbbbbbb.cccccccc"
+    )
+    resp = TestClient(app).post(
+        "/v1/chat/completions",
+        headers={"Authorization": "Bearer x"},
+        json={"messages": [{"role": "user", "content": content}]},
+    )
+    assert resp.status_code == 200
+    sent = calls["json"]["messages"][0]["content"]
+    assert "alice@example.com" not in sent
+    assert "+15551234567" not in sent
+    assert "Alice Example" not in sent
+    assert "eyJaaaaaaaa" not in sent
+    assert "2024-03-01" in sent  # a date is not PII
+    assert "[REDACTED:pii]" in sent
+    assert "[REDACTED:jwt]" in sent
+    assert "llm.redacted" in audited
+
+
+def test_a_local_prompt_is_not_redacted(monkeypatch):
+    calls: dict = {}
+
+    def fake_post(url, json=None, **kwargs):  # noqa: A002
+        calls["json"] = json
+        return _Response({"response": '{"tool": "crm.customer.read"}'})
+
+    _as_caller(monkeypatch)
+    monkeypatch.setattr(gw.httpx, "post", fake_post)
+    monkeypatch.setenv("LLM_PROVIDER", "ollama")
+    monkeypatch.setenv("OLLAMA_MODEL", "llama3.2:3b")
+
+    resp = TestClient(app).post(
+        "/v1/chat/completions",
+        headers={"Authorization": "Bearer x"},
+        json={"messages": [{"role": "user", "content": "email alice@example.com"}]},
+    )
+    assert resp.status_code == 200
+    assert "alice@example.com" in calls["json"]["prompt"]

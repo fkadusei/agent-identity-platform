@@ -69,7 +69,10 @@ A run that has read PII may only continue on a **local** model. The rule is in
 policy (S27, ADR-0013): the gateway reports whether it is configured local or
 cloud, and the agent asks policy before every model call; a cloud model is denied
 after a `privacy.pii.read`, for the `globex` tenant (`local_only_tenants`) and for
-tools in `local_only_tools`. Local is always allowed for a scoped caller. See
+tools in `local_only_tools`. Local is always allowed for a scoped caller. On the
+cloud route the gateway also redacts tokens, email addresses, phone numbers,
+card-like digit runs and JSON PII fields before egress (S33) and audits how many
+messages changed. See
 [`llm-gateway.md`](llm-gateway.md) for the rule and its residual (the agent is the
 one that asks policy; the gateway cannot see the tool).
 

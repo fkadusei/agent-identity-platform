@@ -1155,6 +1155,31 @@ not infrastructure. The live eval stays deliberately out of CI (S5).
   app **300 passed / 23 skipped**, SDK **36**; gateway `/v1/route` and agent
   pre-call refusal tests.
 
+## S33 — Gateway egress redaction — **done**
+
+- **What:** mask secrets and personal data in a prompt before it is sent to a
+  cloud model, closing the gap between T8's "redaction before egress" mitigation
+  claim and the gateway.
+- **Why:** a prompt is free text (the task plus JSON observations from tools), so
+  field-name redaction in the audit path does not cover it. S27 decides *whether*
+  a cloud route is allowed; redaction is the safety net for what still leaves
+  when it is allowed.
+- **Built:** `app/gateway/redaction.py` masks JWTs, bearer tokens, JSON fields
+  with PII names, email addresses, phone numbers and card-like 13–19 digit runs
+  in message `content`; the gateway applies it on the `cloud` route only, before
+  the provider call, and audits `llm.redacted` with the message count (never the
+  content). Local routes (Ollama, `provider-stub` / `.svc` endpoints) are not
+  redacted — nothing leaves the cluster and the model is meant to see the data.
+  `_model_route` also recognises the `.svc.cluster.local` FQDN.
+- **Residual, named:** pattern matching is conservative, not a classifier; a
+  personal name in prose (not in a JSON PII field) or an unusual phone format
+  can still pass. The S27 policy rule is the primary control.
+- **Docs:** T8, `llm-gateway.md`, `privacy.md`, living pages.
+- **Verified by:** `app/gateway/tests/test_gateway.py` (cloud prompt redacted,
+  date preserved, `llm.redacted` audited; local prompt untouched); app **302
+  passed / 23 skipped**, OPA **64/64**, SDK **36**; semgrep clean; docs pages
+  consistent.
+
 ## Not slices (documented limits)
 
 - **There is exactly one agent, by construction.** One workload, one SPIFFE ID

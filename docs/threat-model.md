@@ -85,7 +85,10 @@ the user is not entitled to.
 reads personal data under an approval sends nothing off the machine; a
 SPIFFE-authenticated **LLM gateway** (`app/gateway/`) that is the only egress
 point and holds the provider key, so the agent has no model credential; redaction
-before egress and provider retention controls; PII-tagged tools gated by policy.
+before egress (S33: on the cloud route the gateway masks tokens, email addresses,
+phone numbers, card-like digit runs and JSON PII fields before the provider call,
+and audits `llm.redacted`); provider retention controls; PII-tagged tools gated by
+policy.
 A **cloud provider is opt-in** (ADR-0013), and a **policy rule** (S27) decides the
 model route: a run that has read a PII tool, a local-only tenant (`globex`) or a
 local-only tool may not use a cloud model; local is always allowed for a scoped,
@@ -94,10 +97,11 @@ reports whether it is configured local or cloud (`GET /v1/route`); the agent ask
 policy (`model_decision`) before each model call and a refusal ends the run
 `refused` with policy's reason.
 **Test.** Policy tests (`policy/tests/authz_test.rego`) cover `model_allowed` /
-`model_reason`; the gateway's `/v1/route` is tested in
-`app/gateway/tests/test_gateway.py`; the agent's pre-call refusal is tested in
-`app/agent/tests/test_model_policy.py`; a policy test asserts PII tools require
-approval; the gateway refuses connections without a client SVID (attack suite #6).
+`model_reason`; the gateway's `/v1/route` and cloud-prompt redaction are tested
+in `app/gateway/tests/test_gateway.py` (a local prompt is not redacted); the
+agent's pre-call refusal is tested in `app/agent/tests/test_model_policy.py`; a
+policy test asserts PII tools require approval; the gateway refuses connections
+without a client SVID (attack suite #6).
 
 ## T9 — Cross-tenant data leakage
 
