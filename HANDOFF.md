@@ -33,9 +33,9 @@
   scrapes the gateway's own metrics, and **S36** records the leaf-key limit
   (X.509-SVID leaf keys stay EC P-256 until SPIRE supports P-384 leaves), and
   **S37** adds multi-agent delegation (a read-only specialist identity, policy
-  scope, RFC 8693 actor chain), and **S38** makes approvals expire and can notify
-  reviewers by webhook), and **S39** seals audit records into a per-tenant hash
-  chain with verify + export), and **S40** adds policy shadow / dry-run mode.
+  scope, RFC 8693 actor chain), **S38** makes approvals expire and can notify
+  reviewers by webhook, **S39** seals audit records into a per-tenant hash chain
+  with verify + export, and **S40** adds policy shadow / dry-run mode.
   **S41** adds gateway per-tenant/tool budgets and model routing, and **S42**
   reconciles the Keycloak realm's clients/mappers without deleting the realm,
   **S43** makes the SPIRE agent self-heal (SVID-chain probe + wiping
@@ -197,7 +197,8 @@ afterwards. Verified live (3 DBs / 114 tables matched; corrupted dump rejected).
 live evals in an agent pod and enforces `NIGHTLY_EVAL_MIN_PASS` (default 5/11),
 writing a step summary; `.github/workflows/nightly-evals.yml` schedules it on a
 self-hosted runner labelled `self-hosted, agent-platform` (or run the script from
-cron/launchd).md`).
+cron/launchd). Live check on kind: **6/11 passed** against `llama3.2:3b`
+(threshold 5) — the script wrote the summary and exited 0.md`).
 
 **Phase 3 — deploy and adoption.**
 - **Helm chart** (`deploy/helm/agent-platform`) — values-driven, ingress/TLS.
@@ -256,16 +257,20 @@ cron/launchd).md`).
 ## Immediate next task
 
 Phases 1–3 are complete, every threat is addressed, and **every slice except S30
-is done (S1–S29, S31–S32)**. One loose end:
+is done (S1–S29, S31–S45)**. The 15 enhancement items are implemented (S27,
+S33–S45; the live cloud-provider run S30 is the remaining item, blocked on a
+provider key). One loose end:
 
 - **S1-KMS** — SPIRE's KMS KeyManager is off by default. It is one line in `.env`,
   verified against a live key, and documented in [`docs/ha.md`](docs/ha.md) and Q12.
   No action unless you want HA identity on by default.
 
-**What's next, labeled.** The one reserved ID:
+**Blocked on an operator decision / credential:**
 
-- **S30 — a live cloud-provider run.** S17's one unchecked box; needs a key. The
-  in-cluster stub already covers the code path.
+- **S30 — a live cloud-provider run.** S17's one unchecked box; needs a real
+  provider key. The in-cluster stub already covers the code path (and S33
+  gateway redaction is covered by tests without one). Do not commit a key: set
+  `LLM_API_KEY` in `.env` and use a local provider.
 
 **S34 is closed** — Alertmanager is wired to Prometheus, and the rules include
 `PodCrashLooping`, `SpireServerDown` and `SpireAgentNotReady` (kube-state-metrics,
@@ -286,7 +291,7 @@ leaf keys stay EC P-256 until SPIRE adds a P-384 leaf type.
 registration; `Delegation.actors` parses nested RFC 8693 `act` claims,
 `actor_token` exchange and multi-workload verification added; tools sends the
 chain to policy. A specialist pod is not deployed by default; an existing
-cluster needs the realm re-import for the new client.
+cluster gets the new client from realm reconciliation (S42).
 
 **S38 is closed** — approvals carry `expires_at` (default 1h); expired pending
 approvals drop out of the queue, cannot be decided, and stop verifying (even if

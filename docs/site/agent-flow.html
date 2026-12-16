@@ -212,12 +212,14 @@ svg .etext.warn{fill:var(--amber)}
   </div>
 
   <div class="callout warn">
-    <b>There is one agent</b>
-    Everything on this page describes a single agent workload — one SPIFFE ID, one graph,
-    one tool catalogue, held by two interchangeable replicas. Many runs happen at once, all
-    as the same agent acting for different people. Policy trusts exactly that one ID, so a
-    second agent is a policy change, not a config flag; the overview page has the detail
-    under <i>Workload identity</i>.
+    <b>There is one primary agent — and a delegated specialist identity (S37)</b>
+    Everything on this page describes the primary agent workload — one SPIFFE ID, one
+    graph, one tool catalogue, held by two interchangeable replicas. Many runs happen at
+    once, all as the same agent acting for different people. Policy also trusts the
+    read-only <code>agent-specialist</code> identity for delegation (scoped in
+    <code>delegated_agent_tools</code>, checked against the RFC 8693 actor chain); a
+    specialist pod is not deployed by default. See
+    <a href="questions.html">question 5</a>.
   </div>
 
   <h3>The cast, and who may talk to whom</h3>
