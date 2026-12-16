@@ -229,6 +229,36 @@ def test_string_amount_is_coerced_before_policy():
     assert seen["context"]["amount"] == 40.0
 
 
+def test_the_delegation_chain_is_passed_to_policy():
+    seen: dict = {}
+
+    class CapturingPolicy:
+        def decide(self, **kwargs) -> PolicyResult:
+            seen.update(kwargs)
+            return PolicyResult(Decision.ALLOW, "ok")
+
+    e = ToolEnforcer(
+        settings=Settings(keycloak_issuer="http://kc", audience="mcp-tools", trusted_workload=AGENT),
+        verifier=FakeVerifier(
+            Delegation(
+                user="alice",
+                workload=AGENT,
+                audience="mcp-tools",
+                roles=("support_rep",),
+                tenant="acme",
+                actors=(AGENT, "spiffe://acme.com/ns/agent-platform/sa/agent-specialist"),
+            )
+        ),
+        policy=CapturingPolicy(),
+        approvals=FakeApprovals(False),
+    )
+    e.call("token", "crm.customer.read", {"customer_id": "c-100"})
+    assert seen["context"]["actors"] == [
+        AGENT,
+        "spiffe://acme.com/ns/agent-platform/sa/agent-specialist",
+    ]
+
+
 # --- tenant isolation (threat T9) -------------------------------------------
 # The tenant comes from the identity, so a session cannot reach another tenant's
 # data — and a record it may not see looks exactly like one that does not exist.

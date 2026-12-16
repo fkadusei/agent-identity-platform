@@ -51,6 +51,7 @@ class TokenExchanger:
         client_secret: str | None = None,
         audience: str | None = None,
         scope: str | None = None,
+        actor_token: str | None = None,
         extra: dict | None = None,
     ) -> str:
         """Exchange ``subject_token`` for a new access token.
@@ -76,6 +77,12 @@ class TokenExchanger:
             data["audience"] = audience
         if scope:
             data["scope"] = scope
+        if actor_token:
+            # RFC 8693 §4.1 actor token: the authorization server records the
+            # acting parties in the `act` claim; passing it on when delegating
+            # again nests the chain rather than replacing it (S37).
+            data["actor_token"] = actor_token
+            data["actor_token_type"] = ACCESS_TOKEN_TYPE
         if extra:
             data.update({k: str(v) for k, v in extra.items()})
 

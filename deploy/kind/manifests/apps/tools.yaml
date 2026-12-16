@@ -81,6 +81,12 @@ spec:
               value: mcp-tools
             - name: TRUSTED_WORKLOAD
               value: spiffe://acme.com/ns/agent-platform/sa/agent
+            # A delegated agent identity (S37) is trusted here too; policy still
+            # scopes it to read-only tools and checks the actor chain.
+            - name: TRUSTED_WORKLOADS
+              value: spiffe://acme.com/ns/agent-platform/sa/agent-specialist
+            - name: ALLOWED_WORKLOADS
+              value: spiffe://acme.com/ns/agent-platform/sa/agent, spiffe://acme.com/ns/agent-platform/sa/agent-specialist
             - name: OPA_URL
               value: http://opa:8181
             # Machine hops to the api: SPIFFE, with the tools naming themselves.

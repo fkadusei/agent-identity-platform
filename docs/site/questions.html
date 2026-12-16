@@ -392,9 +392,11 @@ for oid in ('o-1001','o-1002','o-2001','o-3001'):
 <section id="one-agent">
   <h2><span class="qnum">05</span>Is there one agent, or many?</h2>
   <p class="answer">
-    <b>One — and the platform is built for exactly one.</b> One workload, one SPIFFE ID, held by
-    two interchangeable replicas. Many runs happen at once, all as the same agent acting for
-    different people.
+    <b>One primary agent — plus a delegated specialist identity (S37).</b> The primary agent is
+    one workload, one SPIFFE ID, held by two interchangeable replicas; many runs happen at once,
+    all as the same agent acting for different people. A second trusted identity,
+    <code>agent-specialist</code>, exists for delegation and is scoped read-only in policy (a
+    specialist pod is not deployed by default).
   </p>
   <p>
     The identity is <code>spiffe://acme.com/ns/agent-platform/sa/agent</code>, and the word
@@ -422,17 +424,19 @@ for oid in ('o-1001','o-1002','o-2001','o-3001'):
 }</pre>
   </div>
   <p>
-    Four workloads are registered that way: <code>agent</code>, <code>gateway</code>,
-    <code>api</code> and <code>tools</code>. And policy then trusts one actor:
+    Five workloads are registered that way: <code>agent</code>, <code>agent-specialist</code>,
+    <code>gateway</code>, <code>api</code> and <code>tools</code>. And policy trusts exactly two
+    actors — the primary and the read-only specialist:
   </p>
   <div class="codeblock">
     <p class="cap">policy/authz.rego</p>
-<pre>trusted_agent := "spiffe://acme.com/ns/agent-platform/sa/agent"</pre>
+<pre>trusted_agents := {primary_agent, delegated_agent}</pre>
   </div>
   <p>
-    A second agent would be refused as <code>denied: untrusted workload identity</code> until
-    it is registered <i>and</i> the policy names it. That is not an accident of configuration —
-    it is the current design, and <a href="#cloud">question 10</a> is what changing it would take.
+    Anything else is refused as <code>denied: untrusted workload identity</code> until it is
+    registered <i>and</i> the policy names it. The specialist is additionally scoped to the three
+    read tools in <code>delegated_agent_tools</code> and must appear in the token's RFC 8693
+    actor chain (ADR-0017).
   </p>
 </section>
 

@@ -37,6 +37,11 @@ class Delegation:
     # The tenant the human belongs to. Every data access is scoped to it, and it
     # comes from the identity — never from the caller's request.
     tenant: str | None = None
+    # Every workload that acted in this delegation, current actor first, parsed
+    # from the RFC 8693 `act` chain (nested `act` claims: S37, ADR-0017). For a
+    # direct agent call this is just `(workload,)`; for agent -> specialist it is
+    # `(specialist, agent)`. Policy checks every actor is a trusted agent.
+    actors: tuple[str, ...] = ()
     claims: dict = field(default_factory=dict)
 
     @classmethod
@@ -48,6 +53,19 @@ class Delegation:
         # surfaces it as `azp`.
         act = claims.get("act") or {}
         workload = act.get("sub") or claims.get("azp") or "?"
+        # Walk the nested `act` claim: RFC 8693 composes delegation by wrapping
+        # each new actor around the previous chain. `azp` is included if it is
+        # not already the outermost actor (Keycloak's V2 exchange sets azp).
+        actors: list[str] = []
+        node = claims.get("act")
+        while isinstance(node, dict):
+            sub = node.get("sub")
+            if isinstance(sub, str) and sub and sub not in actors:
+                actors.append(sub)
+            node = node.get("act")
+        azp = claims.get("azp")
+        if isinstance(azp, str) and azp and azp not in actors:
+            actors.insert(0, azp)
         # Keycloak puts realm roles under realm_access.roles; accept a flat
         # `roles` claim too, so the SDK is not Keycloak-specific.
         roles = (
@@ -61,6 +79,7 @@ class Delegation:
             audience=audience,
             roles=tuple(roles),
             tenant=claims.get("tenant"),
+            actors=tuple(actors) or ((workload,) if workload and workload != "?" else ()),
             claims=claims,
         )
 
@@ -95,7 +114,12 @@ class TokenVerifier:
         audience = expected_audience if expected_audience is not None else self._settings.audience
         if not audience:
             raise TokenRejected("no expected audience configured")
-        azp = expected_azp if expected_azp is not None else self._settings.trusted_workload
+        if expected_azp is not None:
+            allowed_azp = {expected_azp}
+        else:
+            allowed_azp = set(self._settings.trusted_workloads)
+            if self._settings.trusted_workload:
+                allowed_azp.add(self._settings.trusted_workload)
 
         try:
             key = self._resolve(token)
@@ -113,9 +137,14 @@ class TokenVerifier:
         except jwt.PyJWTError as exc:
             raise TokenRejected(f"invalid token: {exc}") from exc
 
-        if azp is not None and claims.get("azp") != azp:
+        if allowed_azp and claims.get("azp") not in allowed_azp:
+            expected = (
+                repr(next(iter(allowed_azp)))
+                if len(allowed_azp) == 1
+                else f"one of {sorted(allowed_azp)!r}"
+            )
             raise TokenRejected(
-                f"token was issued to {claims.get('azp')!r}, not {azp!r} "
+                f"token was issued to {claims.get('azp')!r}, not {expected} "
                 "(refusing a forwarded token)"
             )
 

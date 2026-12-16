@@ -24,6 +24,8 @@ class Settings:
         audience: the audience this service expects on inbound tokens.
         trusted_workload: the workload (SPIFFE ID / `azp`) allowed to call this
             service, if any. `None` means "do not enforce azp".
+        trusted_workloads: additional trusted callers (e.g. a delegated agent),
+            read from the comma-separated `TRUSTED_WORKLOADS` env var.
         policy_path: OPA data path queried for decisions.
         policy_timeout: seconds to wait for OPA before failing closed.
         redact_extra_keys: additional field names to redact in audit records.
@@ -34,6 +36,7 @@ class Settings:
     opa_url: str = "http://opa:8181"
     audience: str = ""
     trusted_workload: str | None = None
+    trusted_workloads: tuple[str, ...] = field(default_factory=tuple)
     policy_path: str = "agentnhi/authz"
     policy_timeout: float = 3.0
     redact_extra_keys: tuple[str, ...] = field(default_factory=tuple)
@@ -63,6 +66,10 @@ class Settings:
         extra = os.environ.get("REDACT_EXTRA_KEYS", "")
         values["redact_extra_keys"] = tuple(
             k.strip().lower() for k in extra.split(",") if k.strip()
+        )
+        more = os.environ.get("TRUSTED_WORKLOADS", "")
+        values["trusted_workloads"] = tuple(
+            w.strip() for w in more.split(",") if w.strip()
         )
         values.update(overrides)
         return cls(**values)

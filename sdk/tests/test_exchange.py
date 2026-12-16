@@ -64,3 +64,25 @@ def test_missing_access_token_raises():
         TokenExchanger(settings(), client=client).exchange(
             subject_token="t", client_id="c", client_secret="s"
         )
+
+
+def test_actor_token_is_sent_for_delegation():
+    client = FakeClient(FakeResponse(200, {"access_token": "delegated"}))
+    token = TokenExchanger(settings(), client=client).exchange(
+        subject_token="user-token",
+        client_id="agent-specialist",
+        client_secret="s",
+        actor_token="delegator-jwt",
+    )
+    assert token == "delegated"
+    data = client.calls[0]["data"]
+    assert data["actor_token"] == "delegator-jwt"
+    assert data["actor_token_type"] == "urn:ietf:params:oauth:token-type:access_token"
+
+
+def test_no_actor_token_when_not_delegating():
+    client = FakeClient(FakeResponse(200, {"access_token": "t"}))
+    TokenExchanger(settings(), client=client).exchange(
+        subject_token="u", client_id="c", client_secret="s"
+    )
+    assert "actor_token" not in client.calls[0]["data"]

@@ -117,6 +117,7 @@ class ToolEnforcer:
                 context={
                     "roles": list(delegation.roles),
                     "tenant": delegation.tenant,
+                    "actors": list(delegation.actors or (delegation.workload,)),
                     **call_args,
                 },
             )

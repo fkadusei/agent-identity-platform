@@ -5,7 +5,7 @@ import pytest
 
 from agentnhi import Settings, TokenRejected, TokenVerifier
 from agentnhi.tokens import Delegation
-from tests.constants import AGENT, AUDIENCE, ISSUER, OTHER_AGENT
+from tests.constants import AGENT, AUDIENCE, ISSUER, OTHER_AGENT, SPECIALIST
 
 
 def verifier(resolver, **settings):
@@ -121,3 +121,33 @@ def test_missing_audience_config_is_an_error(resolver, make_token):
             Settings(keycloak_issuer=ISSUER, audience="", trusted_workload=AGENT),
             signing_key_resolver=resolver,
         ).verify(make_token())
+
+
+# --- delegation chain and multiple trusted agents (S37, ADR-0017) -------------
+
+
+def test_a_direct_call_has_one_actor(resolver, make_token):
+    d = verifier(resolver).verify(make_token())
+    assert d.actors == (AGENT,)
+
+
+def test_a_nested_act_chain_is_exposed_as_actors(resolver, make_token):
+    token = make_token(
+        azp=AGENT,
+        act={"sub": SPECIALIST, "act": {"sub": AGENT}},
+    )
+    d = verifier(resolver).verify(token)
+    assert d.workload == SPECIALIST
+    assert d.actors == (SPECIALIST, AGENT)
+
+
+def test_multiple_trusted_workloads_are_accepted(resolver, make_token):
+    v = verifier(resolver, trusted_workload=AGENT, trusted_workloads=(SPECIALIST,))
+    d = v.verify(make_token(azp=SPECIALIST))
+    assert d.workload == SPECIALIST
+
+
+def test_workloads_outside_the_trusted_set_are_still_rejected(resolver, make_token):
+    v = verifier(resolver, trusted_workload=AGENT, trusted_workloads=(SPECIALIST,))
+    with pytest.raises(TokenRejected, match="issued to"):
+        v.verify(make_token(azp=OTHER_AGENT))
