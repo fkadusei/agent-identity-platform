@@ -27,8 +27,9 @@
   exchange, ADR-0014), **S29** hardened revocation (a fail-closed option, and a refusal
   that names the revocation), **S31** polished the docs search, **S32** moved the
   signing keys to P-384 / ES384 (CNSA 1.0 level; ADR-0016), **S27** made the
-  PII-to-cloud model rule policy (ADR-0013), and **S33** redacts secrets and PII in
-  the gateway before a cloud model sees a prompt (T8). Done: **S1–S29, S31–S33**;
+  PII-to-cloud model rule policy (ADR-0013), **S33** redacts secrets and PII in
+  the gateway before a cloud model sees a prompt (T8), and **S34** adds Alertmanager
+  plus crash-loop and SPIRE alerts (kube-state-metrics). Done: **S1–S29, S31–S34**;
   reserved: **S30**.
 - **Repo:** `github.com/fkadusei/agent-identity-platform` — **public**, MIT.
 - **Last updated:** 2026-12-16
@@ -214,6 +215,11 @@ is done (S1–S29, S31–S32)**. One loose end:
 
 - **S30 — a live cloud-provider run.** S17's one unchecked box; needs a key. The
   in-cluster stub already covers the code path.
+
+**S34 is closed** — Alertmanager is wired to Prometheus, and the rules include
+`PodCrashLooping`, `SpireServerDown` and `SpireAgentNotReady` (kube-state-metrics,
+restricted collectors). Verified on kind by tripping `PodCrashLooping` with a
+throwaway crash-looping pod and seeing it in Alertmanager.
 
 **S27 is closed** — the PII-to-cloud policy rule: a run that has read PII (or a
 local-only tenant/tool) may not use a cloud model; the gateway reports local vs

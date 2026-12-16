@@ -1180,6 +1180,33 @@ not infrastructure. The live eval stays deliberately out of CI (S5).
   passed / 23 skipped**, OPA **64/64**, SDK **36**; semgrep clean; docs pages
   consistent.
 
+## S34 — Alertmanager, crash-loop and SPIRE alerts — **done**
+
+- **What:** deploy Alertmanager, wire Prometheus to it, and add the alerts the
+  2026-11-19 outage needed: a pod crash-looping, SPIRE server unavailable, a SPIRE
+  agent not ready.
+- **Why:** the rules existed with nowhere to go; a SPIRE agent losing its SVID
+  crash-looped the app tier and nothing reported it until a user hit a 503.
+- **Built:**
+  - `deploy/kind/manifests/observability/alerting.yaml` — Alertmanager
+    (`prom/alertmanager:v0.28.1`, single replica, no gossip cluster, hardened pod)
+    with a conservative config (`default`/`critical` receivers, severity routing,
+    critical-inhibits-warning) and **kube-state-metrics** (`v2.14.0`) restricted to
+    `pods`, `deployments`, `daemonsets`, `statefulsets` with a minimal ClusterRole.
+  - `prometheus.yaml` — `alerting.alertmanagers` target and scrape jobs for both.
+  - `prometheus-rules.yaml` — `PodCrashLooping` (waiting reason **or** >3 restarts
+    in 15m), `SpireServerDown` (StatefulSet ready replicas == 0), `SpireAgentNotReady`
+    (desired − ready > 0), all critical with clear annotations.
+  - `scripts/setup.sh` restarts/reviews Alertmanager and kube-state-metrics too.
+  - Helm chart gains the same rules, Alertmanager and kube-state-metrics toggles.
+- **Verified on kind:** Prometheus loads 10 rules and lists `alertmanager:9093` as
+  an active Alertmanager; kube-state-metrics is 2/2 ready with `up=1`; a throwaway
+  crash-looping pod tripped `PodCrashLooping`: Prometheus alert went pending then
+  firing and appeared in Alertmanager `/api/v2/alerts`; the pod was deleted.
+- **Residual, named:** receivers are placeholders in-cluster (no external paging
+  destination configured); Alertmanager data is an `emptyDir` (silences reset on
+  restart); the Helm chart's rules copy must stay in step with the kind manifests.
+
 ## Not slices (documented limits)
 
 - **There is exactly one agent, by construction.** One workload, one SPIFFE ID

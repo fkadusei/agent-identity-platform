@@ -86,7 +86,7 @@ helm lint deploy/helm/agent-platform
 | `opa.*` | OPA image and the bundle ConfigMap |
 | `database.url` | Postgres DSN for durable approvals + run checkpoints (empty = in-memory) |
 | `mesh.inject` | annotate pods for Linkerd injection (mTLS on every in-cluster hop) |
-| `observability_stack.*` | enable/disable the collector, Jaeger, Prometheus, Grafana |
+| `observability_stack.*` | enable/disable the collector, Jaeger, Prometheus, Alertmanager, kube-state-metrics, Grafana |
 | `resources` | default requests/limits for every workload |
 | `ingress.*` | host, class, TLS secret, annotations — the browser edge (below) |
 | `autoscaling.*` | enabled, min/max, CPU target, and `extraMetrics` per service (below) |
