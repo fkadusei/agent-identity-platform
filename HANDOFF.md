@@ -33,7 +33,8 @@
   scrapes the gateway's own metrics, and **S36** records the leaf-key limit
   (X.509-SVID leaf keys stay EC P-256 until SPIRE supports P-384 leaves), and
   **S37** adds multi-agent delegation (a read-only specialist identity, policy
-  scope, RFC 8693 actor chain). Done: **S1–S29, S31–S37**; reserved: **S30**.
+  scope, RFC 8693 actor chain), and **S38** makes approvals expire and can notify
+  reviewers by webhook. Done: **S1–S29, S31–S38**; reserved: **S30**.
 - **Repo:** `github.com/fkadusei/agent-identity-platform` — **public**, MIT.
 - **Last updated:** 2026-12-16
 
@@ -89,7 +90,7 @@ Then open **https://localhost:8443**. Demo users:
 ## Test everything
 
 ```sh
-.venv/bin/python -m pytest -q          # app: 307 passed (23 Postgres tests skip)
+.venv/bin/python -m pytest -q          # app: 317 passed (25 Postgres tests skip)
 sdk/.venv/bin/python -m pytest sdk -q  # SDK: 42 passed (quiet config: no summary line,
                                        #   so check the exit code or count the dots)
 docker run --rm -v "$PWD":/w -w /w openpolicyagent/opa:1.9.0 test policy/   # policy: 74 passed
@@ -239,6 +240,12 @@ registration; `Delegation.actors` parses nested RFC 8693 `act` claims,
 `actor_token` exchange and multi-workload verification added; tools sends the
 chain to policy. A specialist pod is not deployed by default; an existing
 cluster needs the realm re-import for the new client.
+
+**S38 is closed** — approvals carry `expires_at` (default 1h); expired pending
+approvals drop out of the queue, cannot be decided, and stop verifying (even if
+approved before expiry); optional `APPROVAL_WEBHOOK_URL` notifies on create
+(without tool args). API env/manifests, store/Postgres migrations, tests, operator
+guide.
 
 **S27 is closed** — the PII-to-cloud policy rule: a run that has read PII (or a
 local-only tenant/tool) may not use a cloud model; the gateway reports local vs

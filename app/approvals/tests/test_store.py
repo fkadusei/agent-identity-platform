@@ -1,6 +1,8 @@
 """Tests for the approval store: binding, separation of duties, tenancy."""
 from __future__ import annotations
 
+import time
+
 from app.approvals import ApprovalStore
 
 ACME = "acme"
@@ -105,3 +107,43 @@ def test_an_approval_does_not_verify_across_tenants():
     store.decide(approval.id, approver="manager", approved=True, tenant=GLOBEX)
     assert verify(store, approval.id, tenant=GLOBEX)
     assert not verify(store, approval.id, tenant=ACME)
+
+
+# --- expiry (S38) -------------------------------------------------------------
+
+
+def test_an_approval_reports_when_it_expires():
+    store = ApprovalStore()
+    approval = make(store)
+    assert approval.expires_at is not None
+    assert approval.expires_at > approval.created_at
+    data = approval.as_dict()
+    assert data["expired"] is False
+    assert data["expires_at"] == approval.expires_at
+
+
+def test_an_expired_approval_leaves_the_pending_queue(monkeypatch):
+    monkeypatch.setenv("APPROVAL_TTL_SECONDS", "0")
+    store = ApprovalStore()
+    approval = make(store)
+    assert store.pending(ACME) == []
+    assert store.pending_count() == 0
+    assert store.get(approval.id, ACME).status == "expired"
+    assert store.get(approval.id, ACME).as_dict()["expired"] is True
+
+
+def test_an_expired_approval_cannot_be_decided(monkeypatch):
+    monkeypatch.setenv("APPROVAL_TTL_SECONDS", "0")
+    store = ApprovalStore()
+    approval = make(store)
+    assert store.decide(approval.id, approver="manager", approved=True, tenant=ACME) is None
+
+
+def test_an_approval_that_expires_after_approval_stops_verifying():
+    store = ApprovalStore()
+    approval = make(store)
+    store.decide(approval.id, approver="manager", approved=True, tenant=ACME)
+    assert verify(store, approval.id)
+    # Same object in memory; move its expiry into the past.
+    store.get(approval.id, ACME).expires_at = time.time() - 1
+    assert not verify(store, approval.id)

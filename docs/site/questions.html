@@ -536,7 +536,8 @@ for oid in ('o-1001','o-1002','o-2001','o-3001'):
     approver    text,
     note        text,
     created_at  double precision NOT NULL,
-    decided_at  double precision
+    decided_at  double precision,
+    expires_at  double precision
 );</pre>
   </div>
   <p>
@@ -544,7 +545,10 @@ for oid in ('o-1001','o-1002','o-2001','o-3001'):
     (durable, shared by all replicas, and what the demo runs), and <b>in-memory</b> for tests and
     single-process runs. The queue a person sees is <i>their tenant's</i> pending rows; the
     number the autoscaler sees counts <b>every tenant</b>, because queue depth is a property of
-    the platform, not of one tenant or one replica.
+    the platform, not of one tenant or one replica. Pending approvals expire after
+    <code>APPROVAL_TTL_SECONDS</code> (default one hour; S38), and an expired or
+    stale approval never verifies; an optional webhook tells a reviewer a request is
+    waiting.
   </p>
   <div class="callout ok">
     <b>Three things that make it more than a to-do list</b>
@@ -563,7 +567,7 @@ for oid in ('o-1001','o-1002','o-2001','o-3001'):
 <pre>'UPDATE approvals SET status = %s, approver = %s, note = %s, decided_at = %s '
 "WHERE id = %s AND status = 'pending' AND tenant = %s AND \"user\" <> %s "
 'RETURNING id, tool, args, "user", agent, reason, tenant, status, approver, note, '
-"created_at, decided_at",</pre>
+"created_at, decided_at, expires_at",</pre>
   </div>
   <h3>The stack, piece by piece</h3>
   <table>

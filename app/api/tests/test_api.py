@@ -224,3 +224,47 @@ def test_the_cache_policy_revalidates_the_shell_and_immortalises_bundles():
     assert header_for("/assets/index-abc123.js") == "public, max-age=31536000, immutable"
     # the API itself is not part of the caching story
     assert header_for("/healthz") is None
+
+
+# --- expiry and notification (S38) -------------------------------------------
+
+
+def test_a_created_approval_reports_its_expiry(client):
+    created = client.post(
+        "/approvals",
+        json={"tool": "refunds.issue", "args": {}},
+        headers={"Authorization": "Bearer x"},
+    ).json()
+    assert created["expires_at"] > created["created_at"]
+    assert created["expired"] is False
+
+
+def test_an_expired_approval_cannot_be_decided(client, monkeypatch):
+    monkeypatch.setenv("APPROVAL_TTL_SECONDS", "0")
+    created = client.post(
+        "/approvals",
+        json={"tool": "refunds.issue", "args": {}},
+        headers={"Authorization": "Bearer x"},
+    ).json()
+    assert created["expired"] is True
+    _as(MANAGER)
+    resp = client.post(
+        f"/approvals/{created['id']}/decision",
+        json={"approved": True},
+        headers={"Authorization": "Bearer y"},
+    )
+    assert resp.status_code == 409
+    assert "expired" in resp.json()["detail"]
+
+
+def test_a_pending_approval_notifies_the_webhook_hook(client, monkeypatch):
+    import app.api.main as main
+
+    sent: list = []
+    monkeypatch.setattr(main, "notify_pending", lambda a: sent.append(a.id) or True)
+    created = client.post(
+        "/approvals",
+        json={"tool": "refunds.issue", "args": {}},
+        headers={"Authorization": "Bearer x"},
+    ).json()
+    assert sent == [created["id"]]

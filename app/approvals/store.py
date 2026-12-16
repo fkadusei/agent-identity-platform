@@ -13,6 +13,7 @@ Two backends, chosen by `build_store()`:
 from __future__ import annotations
 
 import json
+import os
 import threading
 import time
 import uuid
@@ -33,16 +34,36 @@ CREATE TABLE IF NOT EXISTS approvals (
     approver    text,
     note        text,
     created_at  double precision NOT NULL,
-    decided_at  double precision
+    decided_at  double precision,
+    expires_at  double precision
 );
 -- Migration for a database created before approvals were tenant-scoped.
 ALTER TABLE approvals ADD COLUMN IF NOT EXISTS tenant text NOT NULL DEFAULT '';
+-- Migration for approvals created before they had an expiry (S38).
+ALTER TABLE approvals ADD COLUMN IF NOT EXISTS expires_at double precision;
 """
 
 
 def _normalize(args: dict) -> dict:
     """Canonical form for comparing arguments."""
     return {k: args[k] for k in sorted(args)}
+
+
+DEFAULT_APPROVAL_TTL_SECONDS = 3600
+
+
+def approval_ttl_seconds() -> float:
+    """How long a pending approval stays valid (default 1 hour; S38)."""
+    try:
+        return float(os.environ.get("APPROVAL_TTL_SECONDS", DEFAULT_APPROVAL_TTL_SECONDS))
+    except ValueError:
+        return float(DEFAULT_APPROVAL_TTL_SECONDS)
+
+
+def _expires_at(now: float | None = None) -> float:
+    # A zero/negative TTL means "expire immediately" — useful in tests and never
+    # a silent no-expiry.
+    return (now if now is not None else time.time()) + approval_ttl_seconds()
 
 
 @dataclass
@@ -61,9 +82,16 @@ class Approval:
     note: str | None = None
     created_at: float = field(default_factory=time.time)
     decided_at: float | None = None
+    expires_at: float | None = None
+
+    @property
+    def expired(self) -> bool:
+        return self.expires_at is not None and time.time() >= self.expires_at
 
     def as_dict(self) -> dict:
-        return asdict(self)
+        data = asdict(self)
+        data["expired"] = self.expired
+        return data
 
 
 class ApprovalStore:
@@ -84,18 +112,30 @@ class ApprovalStore:
             agent=agent,
             reason=reason,
             tenant=tenant,
+            expires_at=_expires_at(),
         )
         with self._lock:
             self._items[approval.id] = approval
         return approval
 
+    def _sweep_locked(self, now: float | None = None) -> None:
+        """Mark expired pending approvals as expired (caller holds the lock)."""
+        now = time.time() if now is None else now
+        for approval in self._items.values():
+            if approval.status == "pending" and approval.expires_at is not None and approval.expires_at <= now:
+                approval.status = "expired"
+
     def get(self, approval_id: str, tenant: str) -> Approval | None:
-        approval = self._items.get(approval_id)
-        # Invisible across tenants, exactly as it is in Postgres.
-        return approval if approval is not None and approval.tenant == tenant else None
+        with self._lock:
+            self._sweep_locked()
+            approval = self._items.get(approval_id)
+            # Invisible across tenants, exactly as it is in Postgres.
+            return approval if approval is not None and approval.tenant == tenant else None
 
     def pending(self, tenant: str) -> list[Approval]:
-        return [a for a in self._items.values() if a.status == "pending" and a.tenant == tenant]
+        with self._lock:
+            self._sweep_locked()
+            return [a for a in self._items.values() if a.status == "pending" and a.tenant == tenant]
 
     def pending_count(self) -> int:
         """Pending approvals across **every** tenant — the platform's queue depth.
@@ -104,10 +144,14 @@ class ApprovalStore:
         platform, and a per-replica or per-tenant value makes an autoscaler
         follow whichever replica last handled a change (S6).
         """
-        return sum(1 for a in self._items.values() if a.status == "pending")
+        with self._lock:
+            self._sweep_locked()
+            return sum(1 for a in self._items.values() if a.status == "pending")
 
     def all(self, tenant: str) -> list[Approval]:
-        return [a for a in self._items.values() if a.tenant == tenant]
+        with self._lock:
+            self._sweep_locked()
+            return [a for a in self._items.values() if a.tenant == tenant]
 
     def decide(
         self,
@@ -119,8 +163,10 @@ class ApprovalStore:
         tenant: str,
     ) -> Approval | None:
         with self._lock:
+            self._sweep_locked()
             approval = self._items.get(approval_id)
-            # Only the requester's own tenant may decide it.
+            # Only the requester's own tenant may decide it, and only while it is
+            # pending and unexpired.
             if approval is None or approval.status != "pending" or approval.tenant != tenant:
                 return None
             if approver == approval.user:
@@ -135,9 +181,13 @@ class ApprovalStore:
     def verify(
         self, approval_id: str, *, tool: str, args: dict, user: str, agent: str, tenant: str
     ) -> bool:
-        approval = self._items.get(approval_id)
-        if approval is None or approval.status != "approved" or approval.tenant != tenant:
-            return False
+        with self._lock:
+            self._sweep_locked()
+            approval = self._items.get(approval_id)
+            if approval is None or approval.status != "approved" or approval.tenant != tenant:
+                return False
+            if approval.expired:
+                return False
         return (
             approval.tool == tool
             and approval.args == _normalize(args)
@@ -188,6 +238,7 @@ class PostgresApprovalStore:
             note=row[9],
             created_at=row[10],
             decided_at=row[11],
+            expires_at=row[12],
         )
 
     def create(
@@ -201,11 +252,12 @@ class PostgresApprovalStore:
             agent=agent,
             reason=reason,
             tenant=tenant,
+            expires_at=_expires_at(),
         )
         with self._conn() as conn:
             conn.execute(
                 'INSERT INTO approvals (id, tool, args, "user", agent, reason, tenant, status, '
-                "created_at) VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s)",
+                "created_at, expires_at) VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s)",
                 (
                     approval.id,
                     approval.tool,
@@ -216,24 +268,35 @@ class PostgresApprovalStore:
                     approval.tenant,
                     approval.status,
                     approval.created_at,
+                    approval.expires_at,
                 ),
             )
         return approval
 
+    @staticmethod
+    def _sweep(conn, now: float | None = None) -> None:
+        conn.execute(
+            "UPDATE approvals SET status = 'expired' "
+            "WHERE status = 'pending' AND expires_at IS NOT NULL AND expires_at <= %s",
+            (time.time() if now is None else now,),
+        )
+
     def get(self, approval_id: str, tenant: str) -> Approval | None:
         with self._conn() as conn:
+            self._sweep(conn)
             row = conn.execute(
                 'SELECT id, tool, args, "user", agent, reason, tenant, status, approver, note, '
-                "created_at, decided_at FROM approvals WHERE id = %s AND tenant = %s",
+                "created_at, decided_at, expires_at FROM approvals WHERE id = %s AND tenant = %s",
                 (approval_id, tenant),
             ).fetchone()
         return self._row_to_approval(row) if row else None
 
     def pending(self, tenant: str) -> list[Approval]:
         with self._conn() as conn:
+            self._sweep(conn)
             rows = conn.execute(
                 'SELECT id, tool, args, "user", agent, reason, tenant, status, approver, note, '
-                "created_at, decided_at FROM approvals "
+                "created_at, decided_at, expires_at FROM approvals "
                 "WHERE status = 'pending' AND tenant = %s ORDER BY created_at",
                 (tenant,),
             ).fetchall()
@@ -241,9 +304,10 @@ class PostgresApprovalStore:
 
     def all(self, tenant: str) -> list[Approval]:
         with self._conn() as conn:
+            self._sweep(conn)
             rows = conn.execute(
                 'SELECT id, tool, args, "user", agent, reason, tenant, status, approver, note, '
-                "created_at, decided_at FROM approvals WHERE tenant = %s "
+                "created_at, decided_at, expires_at FROM approvals WHERE tenant = %s "
                 "ORDER BY created_at DESC",
                 (tenant,),
             ).fetchall()
@@ -252,6 +316,7 @@ class PostgresApprovalStore:
     def pending_count(self) -> int:
         """Pending approvals across **every** tenant — a cheap COUNT for /metrics."""
         with self._conn() as conn:
+            self._sweep(conn)
             row = conn.execute(
                 "SELECT count(*) FROM approvals WHERE status = 'pending'"
             ).fetchone()
@@ -268,11 +333,12 @@ class PostgresApprovalStore:
     ) -> Approval | None:
         status = "approved" if approved else "denied"
         with self._conn() as conn:
+            self._sweep(conn)
             row = conn.execute(
                 'UPDATE approvals SET status = %s, approver = %s, note = %s, decided_at = %s '
                 "WHERE id = %s AND status = 'pending' AND tenant = %s AND \"user\" <> %s "
                 'RETURNING id, tool, args, "user", agent, reason, tenant, status, approver, note, '
-                "created_at, decided_at",
+                "created_at, decided_at, expires_at",
                 (status, approver, note, time.time(), approval_id, tenant, approver),
             ).fetchone()
         return self._row_to_approval(row) if row else None
@@ -281,7 +347,7 @@ class PostgresApprovalStore:
         self, approval_id: str, *, tool: str, args: dict, user: str, agent: str, tenant: str
     ) -> bool:
         approval = self.get(approval_id, tenant)
-        if approval is None or approval.status != "approved":
+        if approval is None or approval.status != "approved" or approval.expired:
             return False
         return (
             approval.tool == tool
